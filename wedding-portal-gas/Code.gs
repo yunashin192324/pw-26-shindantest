@@ -353,39 +353,31 @@ function buildSearchText_(record) {
     .toLowerCase();
 }
 
-function getHeavyDataForSearch() {
+// 検索用インデックス(全プランの本文を軽量化したテキスト)。サーバー側のキャッシュにだけ置き、ブラウザへは送らない。
+// 保存直後など複数人が同時に作り直さないよう、ロックを取ってから作る。
+function getSearchIndex_(isAdmin) {
+  const cacheKey = (isAdmin ? 'HEAVY_ADMIN_' : 'HEAVY_USER_') + getCacheVer_();
+  const cached = getLargeCache_(cacheKey);
+  if (cached) return cached;
+  // 保存処理(ScriptLock)を待たせないよう、別のロックを使う
+  const lock = LockService.getDocumentLock() || LockService.getScriptLock();
+  const locked = lock.tryLock(25000);
   try {
-    const userEmail = Session.getActiveUser().getEmail().toLowerCase() || "unknown";
-    const isAdmin = checkAdmin_(userEmail);
-    
-    const cacheVer = getCacheVer_();
-    const cacheKey = isAdmin ? `HEAVY_ADMIN_${cacheVer}` : `HEAVY_USER_${cacheVer}`;
-    const cachedData = getLargeCache_(cacheKey);
-    if (cachedData) return cachedData;
+    const again = getLargeCache_(cacheKey);
+    if (again) return again;
 
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const sheet = ss.getSheetByName(CONFIG.SHEET_MAIN);
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
     if (!sheet || sheet.getLastRow() < 2) return { status: "success", heavyData: {} };
-
     const data = sheet.getDataRange().getValues().slice(1);
-    
     const heavyData = {};
-    
+    const filled = v => { const t = String(v || "").trim(); return (t && t !== '<p><br></p>') ? '1' : ''; };
+
     data.forEach((row, idx) => {
-      let isDraft = String(row[7] || "").trim();
-      if (isDraft === "true" && !isAdmin) return;
-      
-      const rowId = idx + 2;
-      let fullSearchText = "";
-      
+      if (String(row[7] || "").trim() === "true" && !isAdmin) return;
       const checkChunk = (chunkIdx) => {
         const col = String(row[chunkIdx] || "").trim();
-        if (col.startsWith("{")) {
-          return parseJsonSafe_(row.slice(chunkIdx).join(""));
-        }
-        return null;
+        return col.startsWith("{") ? parseJsonSafe_(row.slice(chunkIdx).join("")) : null;
       };
-      
       let record = checkChunk(11) || checkChunk(10) || checkChunk(8) || checkChunk(7) || checkChunk(5);
       if (!record) {
         record = SCHEMA_MAP.reduce((acc, key, i) => {
@@ -393,66 +385,136 @@ function getHeavyDataForSearch() {
           return acc;
         }, {});
       }
-      fullSearchText = buildSearchText_(record);
-
-      // データ不備チェックは「入力の有無」しか見ないため本文は送らない(転送量削減)
-      const filled = v => { const t = String(v || "").trim(); return (t && t !== '<p><br></p>') ? '1' : ''; };
-      let p_av = filled(record.p_av);
-      let p_bk = filled(record.p_bk);
-      let agtCode = String(record.agt_code || "").trim();
-
-      heavyData[rowId] = {
-        fullText: fullSearchText,
-        p_av: p_av,
-        p_bk: p_bk,
-        agt_code: agtCode
+      heavyData[idx + 2] = {
+        fullText: buildSearchText_(record),
+        p_av: filled(record.p_av),
+        p_bk: filled(record.p_bk),
+        agt_code: String(record.agt_code || "").trim()
       };
     });
 
     const result = { status: "success", heavyData: heavyData };
     putLargeCache_(cacheKey, result);
     return result;
-  } catch(e) {
+  } finally {
+    if (locked) lock.releaseLock();
+  }
+}
+
+// 旧方式(全文をブラウザへ送る)。互換のため残すが、画面からは使わない
+function getHeavyDataForSearch() {
+  try {
+    return getSearchIndex_(checkAdmin_(Session.getActiveUser().getEmail().toLowerCase() || "unknown"));
+  } catch (e) {
     return { status: "error", message: `Heavy Data Error: ${e.message}` };
   }
+}
+
+// ★サーバー側検索: 本文まで含めて一致したプランの行番号だけを返す(スペース区切りはAND)
+function searchPlans(keyword) {
+  try {
+    const kw = String(keyword || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (!kw) return { status: "success", ids: [] };
+    const isAdmin = checkAdmin_(Session.getActiveUser().getEmail().toLowerCase() || "unknown");
+    const cache = CacheService.getScriptCache();
+    const digest = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, kw, Utilities.Charset.UTF_8));
+    const resultKey = `SRCH_${isAdmin ? 'A' : 'U'}_${getCacheVer_()}_${digest}`;
+    const hit = cache.get(resultKey);
+    if (hit) return { status: "success", ids: JSON.parse(hit) };
+
+    const terms = kw.split(' ');
+    const heavy = getSearchIndex_(isAdmin).heavyData || {};
+    const ids = Object.keys(heavy)
+      .filter(id => { const t = heavy[id].fullText || ''; return terms.every(w => t.indexOf(w) !== -1); })
+      .map(Number);
+    const json = JSON.stringify(ids);
+    if (json.length < 90000) cache.put(resultKey, json, 21600);
+    return { status: "success", ids: ids };
+  } catch (e) {
+    return { status: "error", message: e.message };
+  }
+}
+
+// ★裏で検索の準備だけしておく(ブラウザへは何も送らない)
+function warmSearchIndex() {
+  try {
+    const isAdmin = checkAdmin_(Session.getActiveUser().getEmail().toLowerCase() || "unknown");
+    const key = (isAdmin ? 'HEAVY_ADMIN_' : 'HEAVY_USER_') + getCacheVer_();
+    if (CacheService.getScriptCache().get(key)) return { status: "success", warm: true };
+    getSearchIndex_(isAdmin);
+    return { status: "success", warm: false };
+  } catch (e) {
+    return { status: "error", message: e.message };
+  }
+}
+
+// ★データ不備チェック用: 入力の有無とAGTコードだけ(本文は送らない)
+function getLinterFlags() {
+  if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  const heavy = getSearchIndex_(true).heavyData || {};
+  const out = {};
+  Object.keys(heavy).forEach(id => { out[id] = { p_av: heavy[id].p_av, p_bk: heavy[id].p_bk, agt_code: heavy[id].agt_code }; });
+  return { status: "success", flags: out };
+}
+
+function readPlanRow_(sheet, maxCols, rowNum, preRead) {
+  const rowData = preRead || sheet.getRange(rowNum, 1, 1, maxCols).getValues()[0];
+  const checkChunk = (idx) => {
+    const col = String(rowData[idx] || "").trim();
+    if (col.startsWith("{")) {
+      const record = parseJsonSafe_(rowData.slice(idx).join(""));
+      if (record) {
+        record.status = "success";
+        record.rowId = rowNum;
+        return record;
+      }
+    }
+    return null;
+  };
+  let record = checkChunk(11) || checkChunk(10) || checkChunk(8) || checkChunk(7) || checkChunk(5);
+  if (!record) {
+    record = SCHEMA_MAP.reduce((acc, key, i) => {
+      if (key && key !== 'rowId' && rowData[i] !== undefined) acc[key] = rowData[i];
+      return acc;
+    }, { status: "success", rowId: rowNum });
+  }
+  return record;
 }
 
 function getPlanDetail(rowIndex) {
   try {
     const rowNum = parseInt(rowIndex, 10);
     if (isNaN(rowNum) || rowNum < 2) throw new Error("Invalid ID.");
-
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
-    const maxCols = sheet.getLastColumn();
-    const rowData = sheet.getRange(rowNum, 1, 1, maxCols).getValues()[0];
-    
-    const checkChunk = (idx) => {
-      const col = String(rowData[idx] || "").trim();
-      if (col.startsWith("{")) {
-        const record = parseJsonSafe_(rowData.slice(idx).join(""));
-        if (record) {
-          record.status = "success";
-          record.rowId = rowNum;
-          return record;
-        }
-      }
-      return null;
-    };
-
-    let record = checkChunk(11) || checkChunk(10) || checkChunk(8) || checkChunk(7) || checkChunk(5);
-    
-    if (!record) {
-      record = SCHEMA_MAP.reduce((acc, key, i) => {
-        if (key && key !== 'rowId' && rowData[i] !== undefined) acc[key] = rowData[i];
-        return acc;
-      }, { status: "success", rowId: rowNum });
-    }
-    
+    const record = readPlanRow_(sheet, sheet.getLastColumn(), rowNum);
     if (record.is_draft === "true" && !checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) {
       throw new Error("このページは現在非公開に設定されています。");
     }
-
     return record;
+  } catch (e) { return { status: "error", message: e.message }; }
+}
+
+// ★先読み用: 複数プランの詳細をまとめて返す(最大20件)。非公開は管理者以外には返さない
+function getPlanDetails(ids) {
+  try {
+    const list = (Array.isArray(ids) ? ids : []).map(x => parseInt(x, 10)).filter(n => !isNaN(n) && n >= 2).slice(0, 20);
+    if (!list.length) return { status: "success", plans: {} };
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
+    const lastRow = sheet.getLastRow();
+    const maxCols = sheet.getLastColumn();
+    const isAdmin = checkAdmin_(Session.getActiveUser().getEmail().toLowerCase());
+    const plans = {};
+    const valid = list.filter(r => r <= lastRow);
+    if (!valid.length) return { status: "success", plans: plans };
+    // 同じフォルダのプランは近い行に並ぶことが多いので、範囲が狭ければ1回でまとめて読む
+    const minR = Math.min.apply(null, valid), maxR = Math.max.apply(null, valid);
+    const block = (maxR - minR < 60) ? sheet.getRange(minR, 1, maxR - minR + 1, maxCols).getValues() : null;
+    valid.forEach(rowNum => {
+      const rec = readPlanRow_(sheet, maxCols, rowNum, block ? block[rowNum - minR] : null);
+      if (rec.is_draft === "true" && !isAdmin) return;
+      plans[rowNum] = rec;
+    });
+    return { status: "success", plans: plans };
   } catch (e) { return { status: "error", message: e.message }; }
 }
 
