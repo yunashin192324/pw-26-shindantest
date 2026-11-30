@@ -104,6 +104,33 @@
     .sec-title { font-size: 17px; font-weight: 800; margin: 40px 0 15px 0; color: #111; display: flex; align-items: center; gap: 8px; border-bottom: 2px solid #f0f4f8; padding-bottom: 8px; }
     .sec-title::before { content: "■"; color: var(--c-primary); font-size: 18px; }
     .sec-title-full { font-size: 19px; border-bottom: 2px solid var(--c-border); }
+    /* ★その他(提携サービス)フォーマット */
+    .o-summary { background:#f7fbff; border:1px solid #cfe2f7; border-radius:8px; padding:16px 20px; margin-bottom:22px; }
+    .o-badge { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:bold; padding:5px 12px; border-radius:20px; margin-bottom:12px; }
+    .o-badge.o-sell { background:#e6f0fb; color:#1a5fb4; border:1px solid #b3d4fc; }
+    .o-badge.o-ref { background:#e8f6ee; color:#1e7b46; border:1px solid #bfe3cc; }
+    .o-badge.o-both { background:#fff6e5; color:#a15c00; border:1px solid #f5d9a6; }
+    .o-badge.o-end { background:#eee; color:#666; border:1px solid #ccc; }
+    .o-sum-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px 20px; }
+    .o-sum-grid .o-k { font-size:11px; color:var(--c-sub); font-weight:bold; display:block; margin-bottom:2px; }
+    .o-sum-grid .o-v { font-size:14.5px; color:#222; font-weight:600; word-break:break-all; }
+    .o-specs { display:flex; flex-wrap:wrap; gap:8px; margin:5px 0 20px; }
+    .o-spec { font-size:13px; padding:5px 12px; border-radius:6px; border:1px solid; }
+    .o-spec b { margin-right:6px; }
+    .o-spec.ok { background:#e8f6ee; color:#1e7b46; border-color:#bfe3cc; }
+    .o-spec.mid { background:#fff6e5; color:#a15c00; border-color:#f5d9a6; }
+    .o-spec.ng { background:#f6f6f6; color:#999; border-color:#e1e1e1; text-decoration:line-through; }
+    .o-flow { background:#fff; border:1px solid var(--c-border); border-left:4px solid var(--c-primary); border-radius:6px; padding:18px 22px; line-height:1.8; font-size:14.5px; margin-bottom:20px; }
+    .o-note-ok { background:#e8f6ee; border:1px solid #bfe3cc; color:#1e7b46; border-radius:6px; padding:12px 16px; font-weight:bold; margin-bottom:15px; }
+    .o-tmpl { border:1px solid var(--c-border); border-radius:6px; margin-bottom:15px; background:#fff; overflow:hidden; }
+    .o-tmpl-h { display:flex; justify-content:space-between; align-items:center; gap:10px; background:#f8f9fa; padding:10px 14px; font-weight:bold; border-bottom:1px solid var(--c-border); }
+    .o-tmpl-body { margin:0; padding:14px 16px; white-space:pre-wrap; word-break:break-word; font-family:inherit; font-size:14px; line-height:1.7; max-height:420px; overflow:auto; }
+    .o-hint { font-size:12px; color:#1e7b46; background:#e8f6ee; padding:8px 10px; border-radius:4px; margin-bottom:15px; }
+    .o-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px 15px; margin-bottom:10px; }
+    .o-grid label, .o-row-label { font-size:12px; font-weight:bold; color:var(--c-sub); display:block; margin-bottom:5px; }
+    .o-h4 { font-size:14px; font-weight:bold; margin:25px 0 10px; color:#1e7b46; border-bottom:1px dashed #bfe3cc; padding-bottom:5px; }
+    .o-dyn-row { display:flex; gap:8px; align-items:flex-start; margin-bottom:8px; }
+    .o-dyn-row textarea { min-height:120px; }
 
     .link-btn { background:#fff; color:var(--c-primary); padding:10px 20px; border-radius:6px; text-decoration:none !important; font-size:13.5px; font-weight:bold; border:1px solid #b3d4fc; display:inline-flex; align-items:center; gap:8px; transition:0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.02); }
     .link-btn:hover { background:var(--c-primary); color:#fff; transform: translateY(-2px); box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
@@ -657,6 +684,53 @@
             <div class="form-group"><label>AGTコード</label><input type="text" id="f-md_c_agt" class="form-control"></div>
             <div class="form-group"><label>都市</label><input type="text" id="f-md_c_city" class="form-control"></div>
             <div class="form-group"><label>IVR</label><input type="text" id="f-md_c_ivr" class="form-control"></div>
+          </div>
+        </div>
+
+        <div id="other-fields" class="hidden">
+          <div class="cms-section" style="background:#f3faf6; border-color:#bfe3cc;">
+            <h3 class="cms-section-title" style="color:#1e7b46; border-bottom-color:#bfe3cc;"><i class="bi bi-diagram-3"></i> その他（提携サービス）フォーマット</h3>
+            <div class="o-hint"><i class="bi bi-info-circle"></i> 入力した項目だけが表示されます（空欄の項目は出ません）。「旧商説から更新」で取り込んだ場合は自動でこの形に振り分けられます。Q&Aは上の「Q&A」タブで入力します。</div>
+            <div class="o-grid">
+              <div><label>取扱区分</label><select id="f-o_type" class="form-control"><option value="">未設定</option><option value="販売">販売（チャレンジ作成あり）</option><option value="紹介">紹介のみ（チャレンジ作成不要）</option><option value="販売・紹介">販売・紹介どちらも</option><option value="取扱終了">取扱終了</option></select></div>
+              <div><label>提携会社名</label><input type="text" id="f-o_company" class="form-control" placeholder="例: 株式会社〇〇"></div>
+              <div><label>AGTコード</label><select id="f-o_agt_code" class="form-control"></select></div>
+              <div><label>対応エリア</label><input type="text" id="f-o_region" class="form-control" placeholder="例: 全国 / 関西のみ"></div>
+            </div>
+            <h4 class="o-h4">① 商品について</h4>
+            <div class="form-group"><label>概要</label><div class="mini-editor-wrap"><div id="f-o_sum"></div></div></div>
+            <div class="form-group"><label>おすすめのお客様・特徴</label><div class="mini-editor-wrap"><div id="f-o_point"></div></div></div>
+            <div class="form-group"><label>対応チェック<br><span style="font-size:11px; color:#888; font-weight:normal;">(○△×で一目で分かる項目)</span></label>
+              <div style="flex:1;">
+                <div id="o-spec-container"></div>
+                <button type="button" class="btn-outline btn-sm" onclick="OtherCMS.addSpec()">+ 項目追加</button>
+                <button type="button" class="btn-outline btn-sm" onclick="OtherCMS.presetSpec()">お披露目パーティーの標準項目を入れる</button>
+              </div>
+            </div>
+            <div class="form-group"><label>料金</label><div class="mini-editor-wrap"><div id="f-o_price"></div></div></div>
+            <div class="form-group"><label>特典・キャンペーン</label><div class="mini-editor-wrap"><div id="f-o_bonus"></div></div></div>
+            <h4 class="o-h4">② 申込・手配</h4>
+            <div class="form-group"><label>申込・送客の流れ</label><div class="mini-editor-wrap"><div id="f-o_flow"></div></div></div>
+            <div class="form-group"><label>チャレンジ作成<br><span style="font-size:11px; color:#888; font-weight:normal;">(紹介のみの商品は空欄でOK)</span></label>
+              <div style="flex:1;">
+                <div class="o-grid">
+                  <div><label>明細名称（例）</label><input type="text" id="f-o_ch_name" class="form-control"></div>
+                  <div><label>AGT</label><input type="text" id="f-o_ch_agt" class="form-control" placeholder="例: BLZ"></div>
+                  <div><label>都市</label><input type="text" id="f-o_ch_city" class="form-control" placeholder="例: OSA / 各都市"></div>
+                  <div><label>日付</label><input type="text" id="f-o_ch_date" class="form-control" placeholder="例: 撮影日"></div>
+                  <div><label>流し先（IVR）</label><input type="text" id="f-o_ch_dest" class="form-control" placeholder="例: オペレーター直手配"></div>
+                </div>
+                <label class="o-row-label">補足</label>
+                <div class="mini-editor-wrap"><div id="f-o_ch"></div></div>
+              </div>
+            </div>
+            <div class="form-group"><label>連絡先・窓口</label><div class="mini-editor-wrap"><div id="f-o_contact"></div></div></div>
+            <h4 class="o-h4">③ 規定・注意</h4>
+            <div class="form-group"><label>変更・取消規定</label><div class="mini-editor-wrap"><div id="f-o_change"></div></div></div>
+            <div class="form-group"><label>注意事項</label><div class="mini-editor-wrap"><div id="f-o_attn"></div></div></div>
+            <h4 class="o-h4">④ お客様への案内文・メールテンプレ</h4>
+            <div id="o-tmpl-container"></div>
+            <button type="button" class="btn-outline btn-sm" onclick="OtherCMS.addTmpl()">+ テンプレ追加</button>
           </div>
         </div>
 
@@ -1307,6 +1381,319 @@
     return out.join('');
   }
 
+  // ---------- その他（提携サービス：お披露目パーティー・前撮り・アルバム・ブーケ等） ----------
+  // フォト/挙式とは項目が違うため専用の o_* 項目に振り分ける(ポータルの「その他」フォーマット)
+  const OTHER_SUBS = [
+    ['MY DRESS STYLE', ['MY DRESS', 'MYDRESS', '衣裳だけ', '衣装だけ', 'ドレスだけ']],
+    ['お披露目パーティー', ['お披露目', '二次会', '2次会', '1.5次会', 'パーティー', 'パーティ']],
+    ['画像加工', ['画像加工', 'キレイ加工', 'レタッチ', 'フォトブリッジ', '加工']],
+    ['アルバム', ['アルバム']],
+    ['ブーケ', ['ブーケ']],
+    ['ペーパーアイテム', ['ペーパー', '引き出物', '引出物', '招待状', '席次', 'ピアリー']],
+    ['リング', ['リング', '指輪']],
+    ['前撮り', ['前撮り', 'スタジオ', 'ロケフォト', 'ロケーションフォト', 'エンゲージフォト']],
+  ];
+  const OTHER_BOOK_KW = ['お披露目', 'パーティ', '前撮り', 'アルバム', 'ブーケ', 'ペーパー', '引き出物', '画像加工', 'キレイ加工',
+    'フォトブリッジ', 'リング', '指輪', 'MY DRESS', 'その他商品', '提携'];
+  const OTHER_RULES = [
+    ['company', ['催行会社', '会社名']],
+    ['notice', ['お知らせ']],
+    ['qa', ['Q&A', 'QA', 'よくある質問', '質問']],
+    ['o_tmpl', ['テンプレ', 'メール見本', '文言', 'セールストーク', '案内文']],
+    ['o_ch', ['チャレンジ', '明細', '作成方法']],
+    ['o_attn', ['注意']],
+    ['o_change', ['キャンセル', '取消', '取り消し', '変更', '規定', '約款']],
+    ['o_contact', ['連絡先', '会社情報', '窓口', '問い合わせ', '問合せ', '担当']],
+    ['o_bonus', ['特典', 'CPN', 'キャンペーン']],
+    ['o_price', ['料金', '金額', '代金', '価格']],
+    ['o_flow', ['手配方法', '紹介方法', '申込手順', '申込方法', '送客', 'フロー', '流れ', '販売について', '案内方法',
+      '予約方法', '申し込み', '申込', '手配', '報告']],
+    ['o_point', ['特徴', 'おすすめ', 'オススメ', 'ポイント', 'こんな方', '売り分け']],
+    ['o_sum', ['概要', 'とは', '商品内容', 'プラン内容', '限定プラン', '店舗', 'ロケ地', 'エリア']],
+    ['links', ['資料', 'チラシ', 'ちらし', 'パンフ', 'HP', 'ホームページ', 'インスタ', 'サイト', '動画', '会場一覧']],
+  ];
+  const OTHER_LABEL = { o_sum: '概要', o_point: 'おすすめ・特徴', o_price: '料金', o_bonus: '特典・キャンペーン',
+    o_flow: '申込・送客の流れ', o_ch: 'チャレンジ作成方法', o_contact: '連絡先・窓口', o_change: '変更・取消規定', o_attn: '注意事項' };
+  const OTHER_TEXT_FIELDS = ['o_type', 'o_company', 'o_region', 'o_ch_name', 'o_ch_agt', 'o_ch_city', 'o_ch_date', 'o_ch_dest'];
+  const OTHER_RICH_FIELDS = ['o_sum', 'o_point', 'o_price', 'o_bonus', 'o_flow', 'o_ch', 'o_contact', 'o_change', 'o_attn'];
+  const SPEC_MARK = { '☑': '○', '✓': '○', '✔': '○', '○': '○', '〇': '○', '◎': '◎', '△': '△', '☐': '×', '□': '×', '×': '×', '✖': '×', '✕': '×', '-': '×', 'ー': '×' };
+
+  const nfkc = (s) => String(s).normalize('NFKC');
+  function otherRule(text) {
+    const n = nfkc(normLabel(text)).toUpperCase();
+    if (!n) return null;
+    for (const [field, kws] of OTHER_RULES) for (const k of kws) if (n.includes(nfkc(k).toUpperCase())) return field;
+    return null;
+  }
+  function otherSubOf(head, body) {
+    const H = nfkc(head).toUpperCase(), B = nfkc(body || '').toUpperCase();
+    let best = '', bestScore = 0;
+    for (const [sub, kws] of OTHER_SUBS) {
+      let s = 0;
+      for (const k of kws) { const K = nfkc(k).toUpperCase(); s += countOcc(H, K) * 10 + Math.min(countOcc(B, K), 5); }
+      if (s > bestScore) { best = sub; bestScore = s; }
+    }
+    return { sub: best, score: bestScore };
+  }
+  function isOtherSheet(book, tab, fullTitle, allText) {
+    const B = nfkc(book).toUpperCase();
+    if (OTHER_BOOK_KW.some(k => B.includes(nfkc(k).toUpperCase()))) return true;
+    if (catOfBook(book) !== null) return false;
+    return otherSubOf(tab + ' ' + fullTitle).score >= 10 && detectCat(allText) === null;
+  }
+  const cellText = (c) => strip(fmtValue(c.value));
+  const GENERIC_LINK = /こちら|コチラ|ここ|クリック|^PDF$|^資料$/u;
+
+  function convertOther(model, book, tab, fullTitle, allText, payload, tags, report) {
+    const sub = otherSubOf(tab + ' ' + fullTitle + ' ' + book, allText).sub;
+    payload.cat = 'その他';
+    payload.area = sub;
+    for (const k of OTHER_TEXT_FIELDS.concat(OTHER_RICH_FIELDS, ['o_spec', 'o_tmpl'])) payload[k] = '';
+    // タイトル: 【紹介】【販売】などの接頭辞は取扱区分に回す。タブ名が汎用(取扱説明書など)なら1行目の見出しを使う
+    const genericTab = /^(最新)?[_＿\s]*(取扱|取り扱い)説明書[_＿\s]*$|^シート\d+$/u.test(tab) || cpLen(tab) <= 2;
+    let title = genericTab && fullTitle ? fullTitle : tab;
+    const pre = /^【([^】]*)】\s*/u.exec(title);
+    if (pre && /紹介|販売/u.test(pre[1])) title = strip(title.slice(pre[0].length));
+    const whole = /^【([^】]+)】$/u.exec(title);
+    if (whole) title = whole[1];
+    payload.title = title || tab;
+    const reg = /[（(]([^）)]*のみ)[）)]/u.exec(tab);
+    if (reg) payload.o_region = reg[1];
+    report.cat = 'その他';
+    report.agt_info = {};
+
+    // 取扱区分(販売=チャレンジ作成あり / 紹介=送客のみ)
+    if (/【[^】]*紹介[^】]*】/u.test(tab)) payload.o_type = '紹介';
+    else if (/【[^】]*販売[^】]*】/u.test(tab)) payload.o_type = '販売';
+    else if (/販売ではなく[「『]?紹介|紹介契約|「紹介」のみ|チャレンジ作成不要/u.test(allText)) payload.o_type = '紹介';
+    else if (/販売となります|販売します/u.test(allText)) payload.o_type = '販売';
+    else if (/チャレンジ|明細/u.test(allText)) payload.o_type = '販売';
+    else if (/送客/u.test(allText) || sub === 'お披露目パーティー') payload.o_type = '紹介';
+
+    const finish = () => {
+      payload.tags = tags.join(', ');
+      if (!payload.url) payload.url = '[]';
+      return { payload, report };
+    };
+
+    // 横に広い表が中心のタブ(比較表・一覧)は表のまま載せる
+    const perRow = new Map();
+    for (const c of model.cells) if (!isEmptyVal(c.value)) perRow.set(c.row, (perRow.get(c.row) || 0) + 1);
+    const wide = Array.from(perRow.values()).filter(n => n >= 4).length;
+    const veryWide = Array.from(perRow.values()).filter(n => n >= 5).length;
+    if ((wide >= 3 && wide / Math.max(perRow.size, 1) > 0.5) || veryWide >= 5) {
+      payload.notice = listHtml(model);
+      return finish();
+    }
+    // テンプレ専用タブは、まるごとコピーできるテンプレにする
+    if (/テンプレ/u.test(tab)) {
+      const lines = rowsOf(model).map(([, cs]) => cs.map(c => cellPlain(c)).filter(Boolean).join('　'));
+      payload.o_tmpl = pyDumps([{ t: safeAttrText(tab), x: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() }]);
+      return finish();
+    }
+
+    // ---- 行を見出し/ラベル付きの塊に分ける ----
+    const rows = [];
+    let titleSkipped = false;
+    for (const [rn, cs] of rowsOf(model)) {
+      const cells = cs.filter(c => !isEmptyVal(c.value) && !['', '社外秘', 'Ｆ', 'F'].includes(cellText(c)));
+      if (!cells.length) continue;
+      if (!titleSkipped && fullTitle && cellText(cells[0]).split('\n')[0] === fullTitle && cells.length === 1) { titleSkipped = true; continue; }
+      rows.push([rn, cells]);
+    }
+    const blocks = [];   // {field, label, items:[{label?, cells}], major}
+    let cur = null;
+    const urls = [];
+    const spec = [];
+    const intro = { field: 'intro', label: '', items: [] };
+    const push = (b) => { blocks.push(b); cur = b; };
+    for (const [, cells] of rows) {
+      const first = cells[0];
+      const t = cellText(first);
+      const t1 = t.split('\n')[0];
+      // 対応可否チェック(☑ 少人数パーティー など)
+      if (cells.length >= 2 && SPEC_MARK[t] && cpLen(cellText(cells[1])) <= 30) {
+        spec.push({ l: safeAttrText(cellText(cells[1])), v: SPEC_MARK[t] });
+        continue;
+      }
+      const angle = /^[＜<〈]([^＞>〉]{2,20})[＞>〉]\s*([\s\S]*)$/u.exec(t);
+      const isMajor = /^[★☆◆■◎].{1,30}[★☆◆■◎]$/u.test(t);
+      // 1つのセルの1行目が「◎注意事項◎」のような見出しなら、そこから別の項目にする
+      if (cells.length === 1 && t.includes('\n') && cur && cur.field !== 'o_tmpl') {
+        const m1 = /^[★☆◆■◎【]\s*(.{1,25}?)\s*[★☆◆■◎】]\s*$/u.exec(t1) || (cpLen(strip(t1)) <= 15 && !/[。、：:]/u.test(t1) && !/^[①-⑳※・\d]/u.test(t1) ? [t1, strip(t1)] : null);
+        const r1 = m1 ? otherRule(m1[1]) : null;
+        if (r1 && r1 !== 'links') { push({ field: r1, label: m1[1], items: [{ text: t.slice(t.indexOf('\n') + 1) }], fromHeading: true }); continue; }
+      }
+      const isBracket = /^【[^】]{1,30}】$/u.test(t);
+      const rule = otherRule(t1);
+      const single = cells.length === 1 && first.column <= 3 && !linkOf(first);
+      // メールテンプレの中は、A列の★見出し/【見出し】が来るまで本文として扱う
+      if (cur && cur.field === 'o_tmpl' && !(first.column === 1 && (isMajor || isBracket))) { cur.items.push({ cells }); continue; }
+      const core = normLabel(t.replace(/[（(][^）)]*[）)]\s*$/u, ''));
+      const headLike = !/[。、↓]|[：:].|下記|以下|こちら/u.test(t) && !/^[①-⑳※・\d]/u.test(t);
+      if (single && !t.includes('\n') && cpLen(t) <= 30 &&
+          (isMajor || isBracket || (rule && rule !== 'links' && cpLen(core) <= 12 && headLike) || (rule === 'links' && cpLen(core) <= 8 && headLike))) {
+        if (!rule && isBracket && cur && cur.field !== 'intro' && cur.field !== 'notice') { cur.items.push({ sub: t }); continue; }
+        push({ field: rule || 'notice', label: t, items: [], major: !rule, fromHeading: true });
+        continue;
+      }
+      if (single && angle && cpLen(t1) <= 60) {
+        const r2 = otherRule(angle[1]);
+        if (r2) { push({ field: r2, label: angle[1], items: [] }); if (strip(angle[2])) cur.items.push({ text: strip(angle[2]) }); continue; }
+        if (cur && cur.field !== 'intro') { cur.items.push({ sub: angle[1] }); if (strip(angle[2])) cur.items.push({ text: strip(angle[2]) }); continue; }
+      }
+      // ラベル | 値 の行
+      const tl = t.replace(/\n/g, '');
+      if (cells.length >= 2 && first.column <= 2 && cpLen(tl) <= 15 && !/^[①-⑳※・↓(（\d]/u.test(t) && !linkOf(first)) {
+        const r3 = otherRule(tl);
+        if (r3 === 'qa' && cells.length === 2 && /^回答$/u.test(cellText(cells[1]))) { push({ field: 'qa', label: tl, items: [] }); continue; }
+        // チャレンジ作成方法の中の「申し込み」「変更」などは、その中の小見出しにする
+        if (cur && cur.fromHeading && cur.field === 'o_ch' && r3 && r3 !== 'o_ch' && r3 !== 'qa' && r3 !== 'o_tmpl') { cur.items.push({ label: tl, cells: cells.slice(1) }); continue; }
+        if (r3 === 'company') { payload.o_company = payload.o_company || cellPlain(cells[1]).split('\n')[0].replace(/^[■\s]+/u, ''); continue; }
+        if (r3) { push({ field: r3, label: tl, items: [{ cells: cells.slice(1) }] }); continue; }
+        // ルールにない項目名は概要の中の小見出しとして残す
+        const tgt = (cur && cur.field !== 'intro' && cur.field !== 'links') ? cur : null;
+        if (tgt) tgt.items.push({ label: tl, cells: cells.slice(1) });
+        else push({ field: 'o_sum', label: tl, items: [{ cells: cells.slice(1) }] });
+        continue;
+      }
+      (cur || intro).items.push({ cells });
+    }
+
+    // ---- 塊を項目へ ----
+    const parts = {};      // field -> [[heading, html]]
+    const notice = [];
+    const qaItems = [];
+    const tmpls = [];
+    const addPart = (f, hd, h) => { if (!h) return; (parts[f] = parts[f] || []).push([hd, h]); };
+    const linkEntry = (c, label) => {
+      let txt = cellText(c).split('\n')[0].replace(/^[★☆■・\s]+/u, '');
+      const trimmed = txt.replace(/\s*(は|は、)?(こちら|コチラ)(から|より)?[！!。]*$/u, '');
+      if (trimmed !== txt && cpLen(trimmed) >= 3) txt = trimmed;
+      const name = (!txt || GENERIC_LINK.test(txt)) && label ? normLabel(label) || label : (txt || label || 'リンク');
+      if (!urls.some(u => u.v === linkOf(c))) urls.push({ n: safeAttrText(Array.from(name).slice(0, 40).join('')), v: linkOf(c) });
+    };
+    const itemsHtml = (items, linkLabel) => items.map(it => {
+      if (it.sub) return `<p><strong>▼ ${escHtml(it.sub.replace(/^[【〈＜<]|[】〉＞>]$/gu, ''))}</strong></p>`;
+      if (it.text) return it.text.split('\n').filter(l => strip(l)).map(l => `<p>${escHtml(l)}</p>`).join('');
+      const h = rowsHtml([it.cells]);
+      return it.label ? `<p><strong>${escHtml(it.label)}</strong></p>${h}` : h;
+    }).join('');
+    const itemsPlain = (items) => items.map(it => it.sub || it.text || ((it.label ? it.label + '：' : '') + it.cells.map(c => cellPlain(c)).join('　'))).join('\n');
+
+    // 冒頭(最初の見出しより前): リンクだけのセルは資料リンクへ、文章は概要へ
+    const introItems = [];
+    for (const it of intro.items) {
+      const linkCells = it.cells.filter(c => linkOf(c) && cpLen(cellText(c)) <= 30);
+      linkCells.forEach(c => linkEntry(c, ''));
+      const rest = it.cells.filter(c => !linkCells.includes(c));
+      if (rest.length) introItems.push({ cells: rest });
+    }
+    if (introItems.length) addPart('o_sum', '', itemsHtml(introItems));
+
+    for (const b of blocks) {
+      if (b.field === 'links') {
+        const other = [];
+        for (const it of b.items) {
+          if (!it.cells) { other.push(it); continue; }
+          const lc = it.cells.filter(c => linkOf(c));
+          lc.forEach(c => linkEntry(c, it.label || b.label));
+          const rest = it.cells.filter(c => !linkOf(c) && !GENERIC_LINK.test(cellText(c)));
+          if (rest.length) other.push({ label: it.label, cells: rest });
+        }
+        if (other.length) addPart('o_sum', b.label, itemsHtml(other));
+        continue;
+      }
+      if (b.field === 'qa') {
+        const lines = [];
+        for (const it of b.items) {
+          if (it.cells && it.cells.length >= 2 && !it.label) {
+            const q = cellPlain(it.cells[0]), a = it.cells.slice(1).map(c => cellPlain(c)).join('\n');
+            if (/^(質問|Q)$/u.test(nfkc(q)) && /^(回答|A)$/u.test(nfkc(a))) continue;
+            lines.push({ q, a }); continue;
+          }
+          for (const l of itemsPlain([it]).split('\n')) if (strip(l)) lines.push(strip(l));
+        }
+        let curQ = null;
+        const isQ = (l) => /^[QＱ]\s*[\d０-９]*\s*[:：.．]?/u.test(l) && !/^[QＱ][&＆]/u.test(l) || /[？?]$/u.test(l) || /^【.*】$/u.test(l) || (cpLen(l) <= 25 && /について$/u.test(l));
+        for (const l of lines) {
+          if (typeof l === 'object') { qaItems.push({ q: safeAttrText(l.q), a: l.a }); curQ = null; continue; }
+          if (isQ(l)) { curQ = { q: safeAttrText(l.replace(/^[QＱ]\s*[\d０-９]*\s*[:：.．]?\s*/u, '').replace(/^【|】$/gu, '')), a: '' }; qaItems.push(curQ); continue; }
+          const ans = l.replace(/^[AＡ]\s*[:：]\s*/u, '');
+          if (!curQ) { curQ = { q: safeAttrText(b.label ? normLabel(b.label) || 'よくある質問' : 'よくある質問'), a: '' }; qaItems.push(curQ); }
+          curQ.a += (curQ.a ? '\n' : '') + ans;
+        }
+        continue;
+      }
+      if (b.field === 'o_tmpl') {
+        const x = itemsPlain(b.items).trim();
+        if (x) tmpls.push({ t: safeAttrText(normLabel(b.label) ? b.label.replace(/^[【★☆]+|[】★☆]+$/gu, '') : 'テンプレ'), x });
+        continue;
+      }
+      if (b.field === 'o_ch') {
+        // 表(作成方法 | 明細名称 | 都市 | AGT | 日付 | 流し先)から1行目を取り出す
+        const keep = [];
+        for (let i = 0; i < b.items.length; i++) {
+          const it = b.items[i];
+          const texts = it.cells ? [it.label || ''].concat(it.cells.map(cellText)) : [];
+          if (texts.length >= 3 && texts.every(x => cpLen(x) <= 12) && texts.some(x => x.includes('都市')) && texts.some(x => x.includes('AGT')) && i + 1 < b.items.length && b.items[i + 1].cells) {
+            const hdr = [], val = [];
+            if (it.label) hdr.push({ column: 0, t: it.label });
+            it.cells.forEach(c => hdr.push({ column: c.column, t: cellText(c) }));
+            const nx = b.items[i + 1];
+            if (nx.label) val.push({ column: 0, t: nx.label });
+            nx.cells.forEach(c => val.push({ column: c.column, t: cellPlain(c) }));
+            const colOf = (re) => { const h = hdr.find(x => re.test(x.t)); return h ? h.column : null; };
+            const valAt = (col) => { if (col === null) return ''; const v = val.find(x => x.column === col); return v ? v.t.replace(/\n/g, ' ') : ''; };
+            const set = (k, re) => { const v = valAt(colOf(re)); if (v && !payload[k]) payload[k] = v; };
+            set('o_ch_name', /名称|明細/u); set('o_ch_city', /都市/u); set('o_ch_agt', /AGT/u); set('o_ch_date', /日付|催行日/u); set('o_ch_dest', /流し先|IVR/u);
+            i++;
+            continue;
+          }
+          keep.push(it);
+        }
+        const plain = itemsPlain(b.items);
+        const grab = (k, re, max) => { if (payload[k]) return; const m = re.exec(plain); if (m && cpLen(strip(m[1])) <= (max || 40)) payload[k] = strip(m[1]); };
+        grab('o_ch_agt', /(?:AGT|エージェント)(?:コード)?\s*[】」]?\s*[：:→]+\s*[「【]?([A-Z]{3})/u);
+        grab('o_ch_city', /都市\s*[】」]?\s*[：:→]+\s*[「【]?([A-Z]{3}|各都市)/u);
+        grab('o_ch_dest', /(?:IVR|流し先|アイボリー)\s*[】」]?\s*[：:→]+\s*[「【]?([^\s　【」]+)/u);
+        grab('o_ch_date', /(?:催行日|日付)\s*[】」]?\s*[：:→]+\s*[「【]?([^\s　」、,【→]+)/u, 12);
+        grab('o_ch_name', /(?:商品名称|明細名称)\s*[】」]?\s*[：:→]+\s*(?:例[）)]\s*)?[「]?([^」\n]+)/u);
+        addPart('o_ch', b.label && otherRule(b.label) !== 'o_ch' ? b.label : '', itemsHtml(keep));
+        continue;
+      }
+      const html = itemsHtml(b.items);
+      if (b.field === 'notice') {
+        const lab = b.label ? b.label.replace(/^[★☆◆■【\s]+|[★☆◆■】\s]+$/gu, '') : '';
+        if (html) notice.push((lab ? `<h3>${escHtml(lab)}</h3>` : '') + html);
+        continue;
+      }
+      const lab = b.label ? b.label.replace(/^[★☆◆■【\s]+|[★☆◆■】\s]+$/gu, '') : '';
+      addPart(b.field, lab, html);
+    }
+
+    for (const f of Object.keys(parts)) {
+      const ps = parts[f];
+      const needHd = (hd) => hd && normLabel(hd) !== normLabel(OTHER_LABEL[f] || '') && !(otherRule(hd) === f && cpLen(normLabel(hd)) <= 6);
+      payload[f] = ps.length === 1 && !needHd(ps[0][0]) ? ps[0][1]
+        : ps.map(([hd, h]) => (needHd(hd) ? `<p><strong>▼ ${escHtml(hd)}</strong></p>` : '') + h).join('');
+    }
+    if (!payload.o_company) {
+      for (const c of model.cells) {
+        const m = /会社名\s*[：:]\s*([^\n]+)/u.exec(cellText(c));
+        if (m) { payload.o_company = strip(m[1]); break; }
+      }
+    }
+    payload.agt_code = payload.o_ch_agt || findAgt(tab, fullTitle) || '';
+    payload.notice = notice.join('');
+    const qaClean = qaItems.filter(x => !(/^質問$/u.test(x.q) && (!x.a || /^回答$/u.test(x.a))));
+    payload.qa = qaClean.length ? pyDumps(qaClean) : '';
+    payload.o_spec = spec.length ? pyDumps(spec) : '';
+    payload.o_tmpl = tmpls.length ? pyDumps(tmpls) : '';
+    payload.url = urls.length ? pyDumps(urls) : '[]';
+    return finish();
+  }
+
   // ---------- メイン変換 ----------
   function convertSheet(model, book, tab) {
     tab = strip(tab);
@@ -1321,6 +1708,23 @@
       const v = strip(fmtValue(c.value));
       if (v && v !== '社外秘') { fullTitle = v.split('\n')[0]; break; }
     }
+
+    if (isOtherSheet(book, tab, fullTitle, allText)) {
+      const payload = {};
+      for (const k of ['area', 'country', 'city', 'cat', 'title', 'notice', 'co', 'sheet_embed', 'sch', 'qa',
+        'url', 'season_year', 'season_type', 'is_draft', 'tags', 'promo', 'product_url', 'agt_code', 'point']) payload[k] = '';
+      payload.is_draft = 'false';
+      const tags = [strip(book)];
+      if (tab.includes('取り扱い終了') || tab.includes('取扱終了') || tab.includes('工事中')) tags.push(tab.includes('工事中') ? '工事中' : '取り扱い終了');
+      return convertOther(model, book, tab, fullTitle, allText, payload, tags, { file: name, book, tab, area });
+    }
+    const redo = () => {
+      const payload = {};
+      for (const k of ['area', 'country', 'city', 'cat', 'title', 'notice', 'co', 'sheet_embed', 'sch', 'qa',
+        'url', 'season_year', 'season_type', 'is_draft', 'tags', 'promo', 'product_url', 'agt_code', 'point']) payload[k] = '';
+      payload.is_draft = 'false';
+      return convertOther(model, book, tab, fullTitle, allText, payload, [strip(book)], { file: name, book, tab, area });
+    };
 
     let cat = catOfBook(book) || detectCat(allText);
     const contentCat = detectCat(allText);
@@ -1343,6 +1747,7 @@
     const report = { file: name, book, tab, area };
 
     if (isList) {
+      Object.defineProperty(report, 'redoAsOther', { value: redo, enumerable: false });
       payload.cat = 'お役立ち情報';
       payload.area = '手配関連';
       payload.title = `【${area}】${tab}`;
@@ -1496,9 +1901,44 @@
   // お役立ち情報で同名になるものは元ブック名で区別(Python main() と同じ)
   function finalize(results) {
     const cnt = new Map();
+    // ブックの半分以上が「その他」なら、一覧扱いになった残りのタブも「その他」として変換し直す
+    const books = new Map();
+    for (const x of results) { const b = x.report.book; if (!books.has(b)) books.set(b, []); books.get(b).push(x); }
+    for (const list of books.values()) {
+      const n = list.filter(x => x.payload.cat === 'その他').length;
+      if (n >= 2 && n * 2 >= list.length) {
+        list.forEach(x => {
+          if (x.payload.cat === 'お役立ち情報' && x.report.redoAsOther) {
+            const y = x.report.redoAsOther();
+            x.payload = y.payload; x.report = y.report;
+          }
+        });
+      }
+    }
+    // 「○○Q&A」タブは同じブックの「○○」に統合する
+    for (let i = results.length - 1; i >= 0; i--) {
+      const x = results[i];
+      if (x.payload.cat !== 'その他') continue;
+      const m = /^(.+?)\s*[QＱ]\s*[&＆]\s*[AＡ]$/u.exec(x.payload.title);
+      if (!m) continue;
+      const base = results.find(y => y !== x && y.payload.cat === 'その他' && y.report.book === x.report.book && y.payload.title === strip(m[1]));
+      if (!base || !x.payload.qa) continue;
+      const qa = (base.payload.qa ? JSON.parse(base.payload.qa) : []).concat(JSON.parse(x.payload.qa));
+      base.payload.qa = pyDumps(qa);
+      results.splice(i, 1);
+    }
+    // その他でサブカテゴリが決まらなかったタブは、同じブックで一番多いサブカテゴリに寄せる
+    const bySub = new Map();
+    for (const x of results) if (x.payload.cat === 'その他' && x.payload.area) {
+      const m = bySub.get(x.report.book) || new Map(); m.set(x.payload.area, (m.get(x.payload.area) || 0) + 1); bySub.set(x.report.book, m);
+    }
+    for (const x of results) if (x.payload.cat === 'その他' && !x.payload.area) {
+      const m = bySub.get(x.report.book);
+      x.payload.area = m ? Array.from(m.entries()).sort((a, b) => b[1] - a[1])[0][0] : 'その他';
+    }
     for (const x of results) { const k = x.payload.cat + '\u0000' + x.payload.title; cnt.set(k, (cnt.get(k) || 0) + 1); }
     for (const x of results) {
-      if (x.payload.cat === 'お役立ち情報' && cnt.get(x.payload.cat + '\u0000' + x.payload.title) > 1) {
+      if ((x.payload.cat === 'お役立ち情報' || x.payload.cat === 'その他') && cnt.get(x.payload.cat + '\u0000' + x.payload.title) > 1) {
         x.payload.title += `（${strip(x.report.book).replace(/）+$/u, '')}）`;
       }
     }
@@ -1818,8 +2258,44 @@ const RICH_FIELDS = [
   'p_av', 'p_bk', 'p_op', 'p_fn', 'p_ch', 'p_cx', 'w_ga', 'p_rem',
   'w_flw', 'm_sum',
   'md_plan_resort', 'md_plan_party', 'md_pay_his', 'md_pay_agt', 'point',
-  'x_agt_note', 'x_course', 'x_transfer'
+  'x_agt_note', 'x_course', 'x_transfer',
+  'o_sum', 'o_point', 'o_price', 'o_bonus', 'o_flow', 'o_ch', 'o_contact', 'o_change', 'o_attn'
 ];
+// ★その他(提携サービス)フォーマットの項目
+const OTHER_TEXT_FIELDS = ['o_type', 'o_company', 'o_region', 'o_ch_name', 'o_ch_agt', 'o_ch_city', 'o_ch_date', 'o_ch_dest'];
+const OTHER_RICH_FIELDS = ['o_sum', 'o_point', 'o_price', 'o_bonus', 'o_flow', 'o_ch', 'o_contact', 'o_change', 'o_attn'];
+const OTHER_KEYS = OTHER_TEXT_FIELDS.concat(OTHER_RICH_FIELDS, ['o_spec', 'o_tmpl']);
+const escH = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const OtherCMS = {
+  addSpec: (d = { l: '', v: '○' }) => {
+    const row = document.createElement('div');
+    row.className = 'o-dyn-row o-spec-row';
+    row.innerHTML = `<select class="form-control" style="max-width:80px;">${['○', '◎', '△', '×'].map(m => `<option ${m === d.v ? 'selected' : ''}>${m}</option>`).join('')}</select>
+      <input type="text" class="form-control" placeholder="例: 少人数パーティー(6名～)" value="${escH(d.l)}">
+      <button type="button" class="btn-danger btn-sm" onclick="this.parentElement.remove()"><i class="bi bi-x"></i></button>`;
+    document.getElementById('o-spec-container').appendChild(row);
+  },
+  presetSpec: () => {
+    const have = OtherCMS.getSpec().map(x => x.l);
+    ['少人数パーティー(6名～)', '2次会(会費1万円以下)', '新郎新婦 自己負担0円で可能', 'ゲストハウス', 'レストラン', 'ホテル']
+      .filter(l => !have.includes(l)).forEach(l => OtherCMS.addSpec({ l, v: '○' }));
+  },
+  getSpec: () => Array.from(document.querySelectorAll('#o-spec-container .o-spec-row')).map(r => ({
+    v: r.querySelector('select').value, l: r.querySelector('input').value.trim() })).filter(x => x.l),
+  addTmpl: (d = { t: '', x: '' }) => {
+    const row = document.createElement('div');
+    row.className = 'o-dyn-row o-tmpl-row';
+    row.innerHTML = `<div style="flex:1; display:flex; flex-direction:column; gap:6px;">
+        <input type="text" class="form-control" placeholder="テンプレ名（例: お披露目パーティーのご案内メール）" value="${escH(d.t)}">
+        <textarea class="form-control" placeholder="本文（そのままコピーして使える文章）">${escH(d.x)}</textarea></div>
+      <button type="button" class="btn-danger btn-sm" onclick="this.parentElement.remove()"><i class="bi bi-x"></i></button>`;
+    document.getElementById('o-tmpl-container').appendChild(row);
+  },
+  getTmpl: () => Array.from(document.querySelectorAll('#o-tmpl-container .o-tmpl-row')).map(r => ({
+    t: r.querySelector('input').value.trim(), x: r.querySelector('textarea').value })).filter(x => x.t || x.x.trim()),
+  parse: (v) => { try { const a = JSON.parse(v || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } },
+};
 
 const Compare = {
   items: [],
@@ -2795,7 +3271,7 @@ const CMS = {
     const areaSelect = document.getElementById('f-area-select');
     const labelArea = document.getElementById('label-area');
 
-    const otherOptions = ["お披露目パーティー", "前撮り", "リング", "アルバム", "画像加工", "ブーケ", "ペーパーアイテム", "MY DRESS STYLE"];
+    const otherOptions = ["お披露目パーティー", "前撮り", "リング", "アルバム", "画像加工", "ブーケ", "ペーパーアイテム", "MY DRESS STYLE", "その他"];
     const usefulOptions = ["手配関連", "書類関連", "教育・研修", "その他"];
 
     if (isOther || isUseful) {
@@ -2856,6 +3332,20 @@ const CMS = {
       document.getElementById('md-fields').classList.add('hidden');
       document.getElementById('label-title').textContent = "タイトル";
       document.getElementById('label-editor').textContent = isSimplified ? "内容 (フリーフォーマット)" : "お知らせ / 共通注意事項";
+    }
+
+    // ★その他(MY DRESS STYLE以外)は提携サービス用の専用フォーマット
+    const isOtherFmt = isOther && areaSelect.value !== 'MY DRESS STYLE';
+    document.getElementById('other-fields').classList.toggle('hidden', !isOtherFmt);
+    document.getElementById('structured-fields-basic').classList.toggle('hidden', isSimplified);
+    const schSec = document.getElementById('sch-container').closest('.cms-section');
+    if (isOtherFmt) {
+      cmsTabs[3].classList.remove('hidden');
+      if (schSec) schSec.classList.add('hidden');
+      document.getElementById('label-title').textContent = "商品・サービス名 (タイトル)";
+      document.getElementById('label-editor').textContent = "その他・補足（自由記入）";
+    } else if (schSec && !isSimplified) {
+      schSec.classList.toggle('hidden', cat !== 'フォト');
     }
   },
 
@@ -3305,6 +3795,80 @@ const CMS = {
     }
   },
 
+  // ★その他(提携サービス)フォーマットの表示
+  renderOtherBasic: (data, iframeHtml, linksHtml) => {
+    const has = (x) => x && String(x).trim() && String(x).trim() !== '<p><br></p>';
+    const TYPE = {
+      '販売': ['o-sell', 'bi-cart-check', '販売（チャレンジ作成あり）'],
+      '紹介': ['o-ref', 'bi-people', '紹介のみ（チャレンジ作成不要）'],
+      '販売・紹介': ['o-both', 'bi-shuffle', '販売・紹介どちらも'],
+      '取扱終了': ['o-end', 'bi-slash-circle', '取扱終了'],
+    }[data.o_type];
+    let h = '';
+    const items = [['提携会社', data.o_company], ['AGTコード', data.agt_code], ['対応エリア', data.o_region], ['サブカテゴリ', data.area]].filter(x => has(x[1]));
+    if (TYPE || items.length) {
+      h += `<div class="o-summary">${TYPE ? `<span class="o-badge ${TYPE[0]}"><i class="bi ${TYPE[1]}"></i> ${TYPE[2]}</span>` : ''}
+        <div class="o-sum-grid">${items.map(([k, v]) => `<div><span class="o-k">${k}</span><span class="o-v">${UI.linkify(String(v))}</span></div>`).join('')}</div></div>`;
+    }
+    if (has(data.o_sum)) h += `<div class="sec-title" style="margin-top:0;">概要</div><div class="rich-text-val" style="font-size:15px; margin-bottom:20px;">${UI.formatVal(data.o_sum)}</div>`;
+    if (has(data.o_point)) h += `<div style="background:#fffcf0; border:1px solid #f5e4b5; padding:20px; border-radius:8px; margin-bottom:25px;"><h4 style="color:#b58900; margin:0 0 10px 0; font-size:16px; border-bottom:1px dashed #e6d29c; padding-bottom:8px;"><i class="bi bi-lightbulb-fill"></i> おすすめのお客様・特徴</h4><div class="rich-text-val" style="font-size:15px; color:#333;">${UI.formatVal(data.o_point)}</div></div>`;
+    const spec = OtherCMS.parse(data.o_spec);
+    if (spec.length) {
+      const cls = { '○': 'ok', '◎': 'ok', '△': 'mid', '×': 'ng' };
+      h += `<div class="sec-title">対応チェック</div><div class="o-specs">${spec.map(x => `<span class="o-spec ${cls[x.v] || 'ok'}"><b>${escH(x.v)}</b>${escH(x.l)}</span>`).join('')}</div>`;
+    }
+    const pb = UI.buildBlockList([{ lbl: '料金', val: data.o_price }, { lbl: '特典・キャンペーン', val: data.o_bonus }]);
+    if (pb) h += `<div class="sec-title">料金・特典</div>` + pb;
+    h += linksHtml || '';
+    h += iframeHtml || '';
+    if (has(data.notice)) h += `<div class="sec-title">その他・補足</div><div class="ql-editor" id="other-free-format" style="padding:0; font-size:15px; margin-bottom:25px;">${UI.formatVal(data.notice)}</div>`;
+    return h || '<p style="color:#888;">登録されていません。</p>';
+  },
+
+  renderOtherFlow: (data, agtCardHtml) => {
+    const has = (x) => x && String(x).trim() && String(x).trim() !== '<p><br></p>';
+    let h = '';
+    if (has(data.o_flow)) h += `<div class="sec-title sec-title-full" style="margin-top:10px;">申込・送客の流れ</div><div class="o-flow rich-text-val">${UI.formatVal(data.o_flow)}</div>`;
+    const ch = [['明細名称（例）', data.o_ch_name], ['AGT', data.o_ch_agt], ['都市', data.o_ch_city], ['日付', data.o_ch_date], ['流し先（IVR）', data.o_ch_dest]].filter(x => has(x[1]));
+    if (ch.length || has(data.o_ch) || data.o_type === '紹介') {
+      h += `<div class="sec-title sec-title-full">チャレンジ作成方法</div>`;
+      if (!ch.length && !has(data.o_ch) && data.o_type === '紹介') h += `<div class="o-note-ok"><i class="bi bi-check-circle-fill"></i> この商品は紹介のみのため、チャレンジ作成は不要です。</div>`;
+      if (ch.length) h += `<table class="info-table" style="margin-bottom:15px;"><tbody>${ch.map(([k, v]) => `<tr><th>${k}</th><td>${UI.linkify(String(v))} <i class="bi bi-copy copy-icon" data-v="${escH(v)}" onclick="UI.copyText(this.dataset.v, this)" title="コピー"></i></td></tr>`).join('')}</tbody></table>`;
+      if (has(data.o_ch)) h += `<div class="rich-text-val" style="font-size:14px; margin-bottom:20px;">${UI.formatVal(data.o_ch)}</div>`;
+    }
+    if (agtCardHtml || has(data.o_contact)) {
+      h += `<div class="sec-title sec-title-full">連絡先・窓口</div>` + (agtCardHtml || '');
+      if (has(data.o_contact)) h += `<div class="rich-text-val" style="font-size:14.5px; background:#fff; border:1px solid var(--c-border); border-radius:6px; padding:16px 20px; margin-bottom:20px;">${UI.formatVal(data.o_contact)}</div>`;
+    }
+    return h;
+  },
+
+  renderOtherQa: (data) => {
+    let h = '';
+    const rules = UI.buildBlockList([{ lbl: '変更・取消規定', val: data.o_change }, { lbl: '注意事項', val: data.o_attn }]);
+    if (rules) h += `<div class="sec-title sec-title-full" style="margin-top:10px;">規定・注意事項</div>` + rules;
+    const qaArr = OtherCMS.parse(data.qa);
+    if (qaArr.length) {
+      h += `<div class="sec-title sec-title-full">よくある質問</div>`;
+      qaArr.forEach(q => {
+        h += `<div style="background:#fff; border:1px solid var(--c-border); padding:18px 20px; border-radius:4px; margin-bottom:15px;"><div style="font-weight:bold; color:var(--c-primary); margin-bottom:10px;"><span style="margin-right:10px; font-size:18px;">Q.</span>${escH(q.q)}</div><div style="color:#222; white-space: pre-wrap; line-height: 1.7;"><span style="color:#d63301; font-weight:bold; margin-right:10px; font-size:18px;">A.</span>${UI.linkify(String(q.a || ''))}</div></div>`;
+      });
+    }
+    const tm = OtherCMS.parse(data.o_tmpl);
+    if (tm.length) {
+      h += `<div class="sec-title sec-title-full">お客様への案内文・メールテンプレ</div>`;
+      tm.forEach((t, i) => {
+        h += `<div class="o-tmpl"><div class="o-tmpl-h"><span><i class="bi bi-envelope"></i> ${escH(t.t || 'テンプレ')}</span><button type="button" class="btn-outline btn-sm" onclick="UI.copyTmpl(${i}, this)"><i class="bi bi-copy"></i> 本文をコピー</button></div><pre class="o-tmpl-body">${escH(t.x || '')}</pre></div>`;
+      });
+    }
+    return h;
+  },
+
+  copyTmpl: (i, el) => {
+    const t = OtherCMS.parse(State.currentPlan && State.currentPlan.o_tmpl)[i];
+    if (t) UI.copyText(t.x || '', el);
+  },
+
   // ★修正1: renderDetail内のnotice表示部分を ${UI.formatVal(data.notice)} に変更
   renderDetail: (data) => {
     FavRecent.addRecent(data);
@@ -3313,6 +3877,9 @@ const CMS = {
 
     const isOther = (data.cat === 'その他' || data.cat === 'キャンペーン' || data.cat === 'お役立ち情報');
     const isSimplified = isOther;
+    // ★その他(提携サービス)フォーマット: o_* 項目が1つでもあれば専用レイアウトで表示
+    const isOtherFmt = data.cat === 'その他' && !(data.md_feature || data.md_plan_resort || data.md_hp || data.md_c_name) &&
+      OTHER_KEYS.some(k => data[k] && String(data[k]).trim() && data[k] !== '[]' && data[k] !== '<p><br></p>');
     const pathArr = [data.cat, data.area, data.country, data.city].filter(Boolean);
     
     const breadcrumbHtml = pathArr.map(p => 
@@ -3383,7 +3950,7 @@ const CMS = {
     let paneFlowHtml = "";
     let paneQaHtml = "";
     
-    if (data.notice && data.notice.trim() !== '<p><br></p>') {
+    if (!isOtherFmt && data.notice && data.notice.trim() !== '<p><br></p>') {
       const noticeTitle = isSimplified ? "その他お知らせ" : "お知らせ / 共通注意事項";
       // 修正1: data.notice を UI.formatVal でラップ
       paneBasicHtml += `<div class="sec-title sec-title-full" style="margin-top:0;">${noticeTitle}</div><div class="ql-editor" id="other-free-format" style="padding:0; font-size:15px; margin-bottom:25px;">${UI.formatVal(data.notice)}</div>`;
@@ -3435,7 +4002,11 @@ const CMS = {
 
     if (isOther) {
       const isMdFormat = (data.cat === 'その他' && (data.md_feature || data.md_plan_resort || data.md_hp || data.md_c_name));
-      if (isMdFormat) {
+      if (isOtherFmt) {
+         paneBasicHtml = UI.renderOtherBasic(data, iframeHtml, topLinksHtml);
+         paneFlowHtml = UI.renderOtherFlow(data, agtCardHtml);
+         paneQaHtml = UI.renderOtherQa(data);
+      } else if (isMdFormat) {
          let mdHtml = '';
          let galleryContent = '';
          if (data.md_gallery) {
@@ -3594,10 +4165,14 @@ const CMS = {
 
     let qaTabLabel = data.cat === 'フォト' ? 'スケジュール・Q&A' : 'Q&A';
     let qaTabIcon = data.cat === 'フォト' ? 'bi-calendar-event' : 'bi-question-circle';
+    const showTabs = !isSimplified || isOtherFmt;
+    const basicTabLabel = isOtherFmt ? '商品概要' : 'プラン概要・詳細';
+    const flowTabLabel = isOtherFmt ? '申込・手配' : '手配マニュアル';
+    if (isOtherFmt) qaTabLabel = '規定・Q&A・テンプレ';
 
-    let tabsHtmlRender = `    <div class="smart-tabs" style="margin-bottom:20px;">       <div class="smart-tab active" onclick="UI.switchViewTab('pane-basic', this)"><i class="bi bi-info-square"></i> プラン概要・詳細</div>       ${!isSimplified ?`<div class="smart-tab" onclick="UI.switchViewTab('pane-flow', this)"><i class="bi bi-journal-text"></i> 手配マニュアル</div>`: ''}       ${!isSimplified ?`<div class="smart-tab" onclick="UI.switchViewTab('pane-qa', this)"><i class="bi ${qaTabIcon}"></i> ${qaTabLabel}</div>`: ''}     </div>    `;
+    let tabsHtmlRender = `    <div class="smart-tabs" style="margin-bottom:20px;">       <div class="smart-tab active" onclick="UI.switchViewTab('pane-basic', this)"><i class="bi bi-info-square"></i> ${basicTabLabel}</div>       ${showTabs ?`<div class="smart-tab" onclick="UI.switchViewTab('pane-flow', this)"><i class="bi bi-journal-text"></i> ${flowTabLabel}</div>`: ''}       ${showTabs ?`<div class="smart-tab" onclick="UI.switchViewTab('pane-qa', this)"><i class="bi ${qaTabIcon}"></i> ${qaTabLabel}</div>`: ''}     </div>    `;
 
-    document.getElementById('d-content').innerHTML = `      ${tabsHtmlRender}       <div id="pane-basic" class="smart-pane active">${paneBasicHtml}</div>       ${!isSimplified ?`<div id="pane-flow" class="smart-pane">${paneFlowHtml || '<p style="color:#888;">登録されていません。</p>'}</div>`: ''}       ${!isSimplified ?`<div id="pane-qa" class="smart-pane">${paneQaHtml || '<p style="color:#888;">登録されていません。</p>'}</div>`: ''}    `;
+    document.getElementById('d-content').innerHTML = `      ${tabsHtmlRender}       <div id="pane-basic" class="smart-pane active">${paneBasicHtml}</div>       ${showTabs ?`<div id="pane-flow" class="smart-pane">${paneFlowHtml || '<p style="color:#888;">登録されていません。</p>'}</div>`: ''}       ${showTabs ?`<div id="pane-qa" class="smart-pane">${paneQaHtml || '<p style="color:#888;">登録されていません。</p>'}</div>`: ''}    `;
 
     const freeFmt = document.getElementById('other-free-format');
     if (freeFmt) {
@@ -3894,7 +4469,7 @@ const CMS = {
       areaMasterSelect.innerHTML = areaOptsHtml;
     }
     
-    const textFields = ['product_url', 'w_ins', 'md_hp', 'md_salon', 'md_pay_dest', 'md_c_name', 'md_c_agt', 'md_c_city', 'md_c_ivr', 'sheet_embed', 'season_year', 'season_type', 'tags'];
+    const textFields = ['product_url', 'w_ins', 'md_hp', 'md_salon', 'md_pay_dest', 'md_c_name', 'md_c_agt', 'md_c_city', 'md_c_ivr', 'sheet_embed', 'season_year', 'season_type', 'tags'].concat(OTHER_TEXT_FIELDS);
     textFields.forEach(f => {
       const el = document.getElementById('f-' + f);
       if(el) el.value = data?.[f] || '';
@@ -3912,8 +4487,17 @@ const CMS = {
 
     if(!data?.is_draft) document.getElementById('f-is_draft').value = 'false';
 
+    // ★その他フォーマット: AGT選択肢・対応チェック・テンプレ
+    const oAgt = document.getElementById('f-o_agt_code');
+    if (oAgt && agtSelect) { oAgt.innerHTML = agtSelect.innerHTML; oAgt.value = data?.agt_code || ''; }
+    document.getElementById('o-spec-container').innerHTML = '';
+    document.getElementById('o-tmpl-container').innerHTML = '';
+    OtherCMS.parse(data?.o_spec).forEach(x => OtherCMS.addSpec(x));
+    OtherCMS.parse(data?.o_tmpl).forEach(x => OtherCMS.addTmpl(x));
+
     if (cat === 'その他' || cat === 'お役立ち情報') {
       document.getElementById('f-area-select').value = data?.area || (cat === 'その他' ? 'お披露目パーティー' : '手配関連');
+      UI.toggleCmsFields();
       document.getElementById('f-area-text').value = '';
       if(cat === 'その他' && document.getElementById('f-area-select').value === 'MY DRESS STYLE') {
          if(editorMd) editorMd.root.innerHTML = data?.md_feature || '';
@@ -4427,6 +5011,19 @@ const Controller = {
       payload.md_c_ivr = document.getElementById('f-md_c_ivr') ? document.getElementById('f-md_c_ivr').value : "";
       payload.md_pay_dest = document.getElementById('f-md_pay_dest') ? document.getElementById('f-md_pay_dest').value : "";
         payload.product_url = ""; 
+      if (areaVal !== 'MY DRESS STYLE') {
+        OTHER_TEXT_FIELDS.forEach(f => { const el = document.getElementById('f-' + f); payload[f] = el ? el.value.trim() : ''; });
+        OTHER_RICH_FIELDS.forEach(f => {
+          let v = miniEditors[f] ? miniEditors[f].root.innerHTML : '';
+          if (v === '<p><br></p>') v = '';
+          payload[f] = v;
+        });
+        const spec = OtherCMS.getSpec(), tmpl = OtherCMS.getTmpl(), qa = CMS.getQaData();
+        payload.o_spec = spec.length ? JSON.stringify(spec) : '';
+        payload.o_tmpl = tmpl.length ? JSON.stringify(tmpl) : '';
+        payload.qa = qa.length ? JSON.stringify(qa) : '';
+        payload.agt_code = document.getElementById('f-o_agt_code') ? document.getElementById('f-o_agt_code').value : '';
+      }
     } else if (isCampaign || isUseful) {
       payload.md_feature = "";
       payload.md_img_url = ""; 

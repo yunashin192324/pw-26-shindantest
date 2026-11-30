@@ -504,6 +504,319 @@
     return out.join('');
   }
 
+  // ---------- その他（提携サービス：お披露目パーティー・前撮り・アルバム・ブーケ等） ----------
+  // フォト/挙式とは項目が違うため専用の o_* 項目に振り分ける(ポータルの「その他」フォーマット)
+  const OTHER_SUBS = [
+    ['MY DRESS STYLE', ['MY DRESS', 'MYDRESS', '衣裳だけ', '衣装だけ', 'ドレスだけ']],
+    ['お披露目パーティー', ['お披露目', '二次会', '2次会', '1.5次会', 'パーティー', 'パーティ']],
+    ['画像加工', ['画像加工', 'キレイ加工', 'レタッチ', 'フォトブリッジ', '加工']],
+    ['アルバム', ['アルバム']],
+    ['ブーケ', ['ブーケ']],
+    ['ペーパーアイテム', ['ペーパー', '引き出物', '引出物', '招待状', '席次', 'ピアリー']],
+    ['リング', ['リング', '指輪']],
+    ['前撮り', ['前撮り', 'スタジオ', 'ロケフォト', 'ロケーションフォト', 'エンゲージフォト']],
+  ];
+  const OTHER_BOOK_KW = ['お披露目', 'パーティ', '前撮り', 'アルバム', 'ブーケ', 'ペーパー', '引き出物', '画像加工', 'キレイ加工',
+    'フォトブリッジ', 'リング', '指輪', 'MY DRESS', 'その他商品', '提携'];
+  const OTHER_RULES = [
+    ['company', ['催行会社', '会社名']],
+    ['notice', ['お知らせ']],
+    ['qa', ['Q&A', 'QA', 'よくある質問', '質問']],
+    ['o_tmpl', ['テンプレ', 'メール見本', '文言', 'セールストーク', '案内文']],
+    ['o_ch', ['チャレンジ', '明細', '作成方法']],
+    ['o_attn', ['注意']],
+    ['o_change', ['キャンセル', '取消', '取り消し', '変更', '規定', '約款']],
+    ['o_contact', ['連絡先', '会社情報', '窓口', '問い合わせ', '問合せ', '担当']],
+    ['o_bonus', ['特典', 'CPN', 'キャンペーン']],
+    ['o_price', ['料金', '金額', '代金', '価格']],
+    ['o_flow', ['手配方法', '紹介方法', '申込手順', '申込方法', '送客', 'フロー', '流れ', '販売について', '案内方法',
+      '予約方法', '申し込み', '申込', '手配', '報告']],
+    ['o_point', ['特徴', 'おすすめ', 'オススメ', 'ポイント', 'こんな方', '売り分け']],
+    ['o_sum', ['概要', 'とは', '商品内容', 'プラン内容', '限定プラン', '店舗', 'ロケ地', 'エリア']],
+    ['links', ['資料', 'チラシ', 'ちらし', 'パンフ', 'HP', 'ホームページ', 'インスタ', 'サイト', '動画', '会場一覧']],
+  ];
+  const OTHER_LABEL = { o_sum: '概要', o_point: 'おすすめ・特徴', o_price: '料金', o_bonus: '特典・キャンペーン',
+    o_flow: '申込・送客の流れ', o_ch: 'チャレンジ作成方法', o_contact: '連絡先・窓口', o_change: '変更・取消規定', o_attn: '注意事項' };
+  const OTHER_TEXT_FIELDS = ['o_type', 'o_company', 'o_region', 'o_ch_name', 'o_ch_agt', 'o_ch_city', 'o_ch_date', 'o_ch_dest'];
+  const OTHER_RICH_FIELDS = ['o_sum', 'o_point', 'o_price', 'o_bonus', 'o_flow', 'o_ch', 'o_contact', 'o_change', 'o_attn'];
+  const SPEC_MARK = { '☑': '○', '✓': '○', '✔': '○', '○': '○', '〇': '○', '◎': '◎', '△': '△', '☐': '×', '□': '×', '×': '×', '✖': '×', '✕': '×', '-': '×', 'ー': '×' };
+
+  const nfkc = (s) => String(s).normalize('NFKC');
+  function otherRule(text) {
+    const n = nfkc(normLabel(text)).toUpperCase();
+    if (!n) return null;
+    for (const [field, kws] of OTHER_RULES) for (const k of kws) if (n.includes(nfkc(k).toUpperCase())) return field;
+    return null;
+  }
+  function otherSubOf(head, body) {
+    const H = nfkc(head).toUpperCase(), B = nfkc(body || '').toUpperCase();
+    let best = '', bestScore = 0;
+    for (const [sub, kws] of OTHER_SUBS) {
+      let s = 0;
+      for (const k of kws) { const K = nfkc(k).toUpperCase(); s += countOcc(H, K) * 10 + Math.min(countOcc(B, K), 5); }
+      if (s > bestScore) { best = sub; bestScore = s; }
+    }
+    return { sub: best, score: bestScore };
+  }
+  function isOtherSheet(book, tab, fullTitle, allText) {
+    const B = nfkc(book).toUpperCase();
+    if (OTHER_BOOK_KW.some(k => B.includes(nfkc(k).toUpperCase()))) return true;
+    if (catOfBook(book) !== null) return false;
+    return otherSubOf(tab + ' ' + fullTitle).score >= 10 && detectCat(allText) === null;
+  }
+  const cellText = (c) => strip(fmtValue(c.value));
+  const GENERIC_LINK = /こちら|コチラ|ここ|クリック|^PDF$|^資料$/u;
+
+  function convertOther(model, book, tab, fullTitle, allText, payload, tags, report) {
+    const sub = otherSubOf(tab + ' ' + fullTitle + ' ' + book, allText).sub;
+    payload.cat = 'その他';
+    payload.area = sub;
+    for (const k of OTHER_TEXT_FIELDS.concat(OTHER_RICH_FIELDS, ['o_spec', 'o_tmpl'])) payload[k] = '';
+    // タイトル: 【紹介】【販売】などの接頭辞は取扱区分に回す。タブ名が汎用(取扱説明書など)なら1行目の見出しを使う
+    const genericTab = /^(最新)?[_＿\s]*(取扱|取り扱い)説明書[_＿\s]*$|^シート\d+$/u.test(tab) || cpLen(tab) <= 2;
+    let title = genericTab && fullTitle ? fullTitle : tab;
+    const pre = /^【([^】]*)】\s*/u.exec(title);
+    if (pre && /紹介|販売/u.test(pre[1])) title = strip(title.slice(pre[0].length));
+    const whole = /^【([^】]+)】$/u.exec(title);
+    if (whole) title = whole[1];
+    payload.title = title || tab;
+    const reg = /[（(]([^）)]*のみ)[）)]/u.exec(tab);
+    if (reg) payload.o_region = reg[1];
+    report.cat = 'その他';
+    report.agt_info = {};
+
+    // 取扱区分(販売=チャレンジ作成あり / 紹介=送客のみ)
+    if (/【[^】]*紹介[^】]*】/u.test(tab)) payload.o_type = '紹介';
+    else if (/【[^】]*販売[^】]*】/u.test(tab)) payload.o_type = '販売';
+    else if (/販売ではなく[「『]?紹介|紹介契約|「紹介」のみ|チャレンジ作成不要/u.test(allText)) payload.o_type = '紹介';
+    else if (/販売となります|販売します/u.test(allText)) payload.o_type = '販売';
+    else if (/チャレンジ|明細/u.test(allText)) payload.o_type = '販売';
+    else if (/送客/u.test(allText) || sub === 'お披露目パーティー') payload.o_type = '紹介';
+
+    const finish = () => {
+      payload.tags = tags.join(', ');
+      if (!payload.url) payload.url = '[]';
+      return { payload, report };
+    };
+
+    // 横に広い表が中心のタブ(比較表・一覧)は表のまま載せる
+    const perRow = new Map();
+    for (const c of model.cells) if (!isEmptyVal(c.value)) perRow.set(c.row, (perRow.get(c.row) || 0) + 1);
+    const wide = Array.from(perRow.values()).filter(n => n >= 4).length;
+    const veryWide = Array.from(perRow.values()).filter(n => n >= 5).length;
+    if ((wide >= 3 && wide / Math.max(perRow.size, 1) > 0.5) || veryWide >= 5) {
+      payload.notice = listHtml(model);
+      return finish();
+    }
+    // テンプレ専用タブは、まるごとコピーできるテンプレにする
+    if (/テンプレ/u.test(tab)) {
+      const lines = rowsOf(model).map(([, cs]) => cs.map(c => cellPlain(c)).filter(Boolean).join('　'));
+      payload.o_tmpl = pyDumps([{ t: safeAttrText(tab), x: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() }]);
+      return finish();
+    }
+
+    // ---- 行を見出し/ラベル付きの塊に分ける ----
+    const rows = [];
+    let titleSkipped = false;
+    for (const [rn, cs] of rowsOf(model)) {
+      const cells = cs.filter(c => !isEmptyVal(c.value) && !['', '社外秘', 'Ｆ', 'F'].includes(cellText(c)));
+      if (!cells.length) continue;
+      if (!titleSkipped && fullTitle && cellText(cells[0]).split('\n')[0] === fullTitle && cells.length === 1) { titleSkipped = true; continue; }
+      rows.push([rn, cells]);
+    }
+    const blocks = [];   // {field, label, items:[{label?, cells}], major}
+    let cur = null;
+    const urls = [];
+    const spec = [];
+    const intro = { field: 'intro', label: '', items: [] };
+    const push = (b) => { blocks.push(b); cur = b; };
+    for (const [, cells] of rows) {
+      const first = cells[0];
+      const t = cellText(first);
+      const t1 = t.split('\n')[0];
+      // 対応可否チェック(☑ 少人数パーティー など)
+      if (cells.length >= 2 && SPEC_MARK[t] && cpLen(cellText(cells[1])) <= 30) {
+        spec.push({ l: safeAttrText(cellText(cells[1])), v: SPEC_MARK[t] });
+        continue;
+      }
+      const angle = /^[＜<〈]([^＞>〉]{2,20})[＞>〉]\s*([\s\S]*)$/u.exec(t);
+      const isMajor = /^[★☆◆■◎].{1,30}[★☆◆■◎]$/u.test(t);
+      // 1つのセルの1行目が「◎注意事項◎」のような見出しなら、そこから別の項目にする
+      if (cells.length === 1 && t.includes('\n') && cur && cur.field !== 'o_tmpl') {
+        const m1 = /^[★☆◆■◎【]\s*(.{1,25}?)\s*[★☆◆■◎】]\s*$/u.exec(t1) || (cpLen(strip(t1)) <= 15 && !/[。、：:]/u.test(t1) && !/^[①-⑳※・\d]/u.test(t1) ? [t1, strip(t1)] : null);
+        const r1 = m1 ? otherRule(m1[1]) : null;
+        if (r1 && r1 !== 'links') { push({ field: r1, label: m1[1], items: [{ text: t.slice(t.indexOf('\n') + 1) }], fromHeading: true }); continue; }
+      }
+      const isBracket = /^【[^】]{1,30}】$/u.test(t);
+      const rule = otherRule(t1);
+      const single = cells.length === 1 && first.column <= 3 && !linkOf(first);
+      // メールテンプレの中は、A列の★見出し/【見出し】が来るまで本文として扱う
+      if (cur && cur.field === 'o_tmpl' && !(first.column === 1 && (isMajor || isBracket))) { cur.items.push({ cells }); continue; }
+      const core = normLabel(t.replace(/[（(][^）)]*[）)]\s*$/u, ''));
+      const headLike = !/[。、↓]|[：:].|下記|以下|こちら/u.test(t) && !/^[①-⑳※・\d]/u.test(t);
+      if (single && !t.includes('\n') && cpLen(t) <= 30 &&
+          (isMajor || isBracket || (rule && rule !== 'links' && cpLen(core) <= 12 && headLike) || (rule === 'links' && cpLen(core) <= 8 && headLike))) {
+        if (!rule && isBracket && cur && cur.field !== 'intro' && cur.field !== 'notice') { cur.items.push({ sub: t }); continue; }
+        push({ field: rule || 'notice', label: t, items: [], major: !rule, fromHeading: true });
+        continue;
+      }
+      if (single && angle && cpLen(t1) <= 60) {
+        const r2 = otherRule(angle[1]);
+        if (r2) { push({ field: r2, label: angle[1], items: [] }); if (strip(angle[2])) cur.items.push({ text: strip(angle[2]) }); continue; }
+        if (cur && cur.field !== 'intro') { cur.items.push({ sub: angle[1] }); if (strip(angle[2])) cur.items.push({ text: strip(angle[2]) }); continue; }
+      }
+      // ラベル | 値 の行
+      const tl = t.replace(/\n/g, '');
+      if (cells.length >= 2 && first.column <= 2 && cpLen(tl) <= 15 && !/^[①-⑳※・↓(（\d]/u.test(t) && !linkOf(first)) {
+        const r3 = otherRule(tl);
+        if (r3 === 'qa' && cells.length === 2 && /^回答$/u.test(cellText(cells[1]))) { push({ field: 'qa', label: tl, items: [] }); continue; }
+        // チャレンジ作成方法の中の「申し込み」「変更」などは、その中の小見出しにする
+        if (cur && cur.fromHeading && cur.field === 'o_ch' && r3 && r3 !== 'o_ch' && r3 !== 'qa' && r3 !== 'o_tmpl') { cur.items.push({ label: tl, cells: cells.slice(1) }); continue; }
+        if (r3 === 'company') { payload.o_company = payload.o_company || cellPlain(cells[1]).split('\n')[0].replace(/^[■\s]+/u, ''); continue; }
+        if (r3) { push({ field: r3, label: tl, items: [{ cells: cells.slice(1) }] }); continue; }
+        // ルールにない項目名は概要の中の小見出しとして残す
+        const tgt = (cur && cur.field !== 'intro' && cur.field !== 'links') ? cur : null;
+        if (tgt) tgt.items.push({ label: tl, cells: cells.slice(1) });
+        else push({ field: 'o_sum', label: tl, items: [{ cells: cells.slice(1) }] });
+        continue;
+      }
+      (cur || intro).items.push({ cells });
+    }
+
+    // ---- 塊を項目へ ----
+    const parts = {};      // field -> [[heading, html]]
+    const notice = [];
+    const qaItems = [];
+    const tmpls = [];
+    const addPart = (f, hd, h) => { if (!h) return; (parts[f] = parts[f] || []).push([hd, h]); };
+    const linkEntry = (c, label) => {
+      let txt = cellText(c).split('\n')[0].replace(/^[★☆■・\s]+/u, '');
+      const trimmed = txt.replace(/\s*(は|は、)?(こちら|コチラ)(から|より)?[！!。]*$/u, '');
+      if (trimmed !== txt && cpLen(trimmed) >= 3) txt = trimmed;
+      const name = (!txt || GENERIC_LINK.test(txt)) && label ? normLabel(label) || label : (txt || label || 'リンク');
+      if (!urls.some(u => u.v === linkOf(c))) urls.push({ n: safeAttrText(Array.from(name).slice(0, 40).join('')), v: linkOf(c) });
+    };
+    const itemsHtml = (items, linkLabel) => items.map(it => {
+      if (it.sub) return `<p><strong>▼ ${escHtml(it.sub.replace(/^[【〈＜<]|[】〉＞>]$/gu, ''))}</strong></p>`;
+      if (it.text) return it.text.split('\n').filter(l => strip(l)).map(l => `<p>${escHtml(l)}</p>`).join('');
+      const h = rowsHtml([it.cells]);
+      return it.label ? `<p><strong>${escHtml(it.label)}</strong></p>${h}` : h;
+    }).join('');
+    const itemsPlain = (items) => items.map(it => it.sub || it.text || ((it.label ? it.label + '：' : '') + it.cells.map(c => cellPlain(c)).join('　'))).join('\n');
+
+    // 冒頭(最初の見出しより前): リンクだけのセルは資料リンクへ、文章は概要へ
+    const introItems = [];
+    for (const it of intro.items) {
+      const linkCells = it.cells.filter(c => linkOf(c) && cpLen(cellText(c)) <= 30);
+      linkCells.forEach(c => linkEntry(c, ''));
+      const rest = it.cells.filter(c => !linkCells.includes(c));
+      if (rest.length) introItems.push({ cells: rest });
+    }
+    if (introItems.length) addPart('o_sum', '', itemsHtml(introItems));
+
+    for (const b of blocks) {
+      if (b.field === 'links') {
+        const other = [];
+        for (const it of b.items) {
+          if (!it.cells) { other.push(it); continue; }
+          const lc = it.cells.filter(c => linkOf(c));
+          lc.forEach(c => linkEntry(c, it.label || b.label));
+          const rest = it.cells.filter(c => !linkOf(c) && !GENERIC_LINK.test(cellText(c)));
+          if (rest.length) other.push({ label: it.label, cells: rest });
+        }
+        if (other.length) addPart('o_sum', b.label, itemsHtml(other));
+        continue;
+      }
+      if (b.field === 'qa') {
+        const lines = [];
+        for (const it of b.items) {
+          if (it.cells && it.cells.length >= 2 && !it.label) {
+            const q = cellPlain(it.cells[0]), a = it.cells.slice(1).map(c => cellPlain(c)).join('\n');
+            if (/^(質問|Q)$/u.test(nfkc(q)) && /^(回答|A)$/u.test(nfkc(a))) continue;
+            lines.push({ q, a }); continue;
+          }
+          for (const l of itemsPlain([it]).split('\n')) if (strip(l)) lines.push(strip(l));
+        }
+        let curQ = null;
+        const isQ = (l) => /^[QＱ]\s*[\d０-９]*\s*[:：.．]?/u.test(l) && !/^[QＱ][&＆]/u.test(l) || /[？?]$/u.test(l) || /^【.*】$/u.test(l) || (cpLen(l) <= 25 && /について$/u.test(l));
+        for (const l of lines) {
+          if (typeof l === 'object') { qaItems.push({ q: safeAttrText(l.q), a: l.a }); curQ = null; continue; }
+          if (isQ(l)) { curQ = { q: safeAttrText(l.replace(/^[QＱ]\s*[\d０-９]*\s*[:：.．]?\s*/u, '').replace(/^【|】$/gu, '')), a: '' }; qaItems.push(curQ); continue; }
+          const ans = l.replace(/^[AＡ]\s*[:：]\s*/u, '');
+          if (!curQ) { curQ = { q: safeAttrText(b.label ? normLabel(b.label) || 'よくある質問' : 'よくある質問'), a: '' }; qaItems.push(curQ); }
+          curQ.a += (curQ.a ? '\n' : '') + ans;
+        }
+        continue;
+      }
+      if (b.field === 'o_tmpl') {
+        const x = itemsPlain(b.items).trim();
+        if (x) tmpls.push({ t: safeAttrText(normLabel(b.label) ? b.label.replace(/^[【★☆]+|[】★☆]+$/gu, '') : 'テンプレ'), x });
+        continue;
+      }
+      if (b.field === 'o_ch') {
+        // 表(作成方法 | 明細名称 | 都市 | AGT | 日付 | 流し先)から1行目を取り出す
+        const keep = [];
+        for (let i = 0; i < b.items.length; i++) {
+          const it = b.items[i];
+          const texts = it.cells ? [it.label || ''].concat(it.cells.map(cellText)) : [];
+          if (texts.length >= 3 && texts.every(x => cpLen(x) <= 12) && texts.some(x => x.includes('都市')) && texts.some(x => x.includes('AGT')) && i + 1 < b.items.length && b.items[i + 1].cells) {
+            const hdr = [], val = [];
+            if (it.label) hdr.push({ column: 0, t: it.label });
+            it.cells.forEach(c => hdr.push({ column: c.column, t: cellText(c) }));
+            const nx = b.items[i + 1];
+            if (nx.label) val.push({ column: 0, t: nx.label });
+            nx.cells.forEach(c => val.push({ column: c.column, t: cellPlain(c) }));
+            const colOf = (re) => { const h = hdr.find(x => re.test(x.t)); return h ? h.column : null; };
+            const valAt = (col) => { if (col === null) return ''; const v = val.find(x => x.column === col); return v ? v.t.replace(/\n/g, ' ') : ''; };
+            const set = (k, re) => { const v = valAt(colOf(re)); if (v && !payload[k]) payload[k] = v; };
+            set('o_ch_name', /名称|明細/u); set('o_ch_city', /都市/u); set('o_ch_agt', /AGT/u); set('o_ch_date', /日付|催行日/u); set('o_ch_dest', /流し先|IVR/u);
+            i++;
+            continue;
+          }
+          keep.push(it);
+        }
+        const plain = itemsPlain(b.items);
+        const grab = (k, re, max) => { if (payload[k]) return; const m = re.exec(plain); if (m && cpLen(strip(m[1])) <= (max || 40)) payload[k] = strip(m[1]); };
+        grab('o_ch_agt', /(?:AGT|エージェント)(?:コード)?\s*[】」]?\s*[：:→]+\s*[「【]?([A-Z]{3})/u);
+        grab('o_ch_city', /都市\s*[】」]?\s*[：:→]+\s*[「【]?([A-Z]{3}|各都市)/u);
+        grab('o_ch_dest', /(?:IVR|流し先|アイボリー)\s*[】」]?\s*[：:→]+\s*[「【]?([^\s　【」]+)/u);
+        grab('o_ch_date', /(?:催行日|日付)\s*[】」]?\s*[：:→]+\s*[「【]?([^\s　」、,【→]+)/u, 12);
+        grab('o_ch_name', /(?:商品名称|明細名称)\s*[】」]?\s*[：:→]+\s*(?:例[）)]\s*)?[「]?([^」\n]+)/u);
+        addPart('o_ch', b.label && otherRule(b.label) !== 'o_ch' ? b.label : '', itemsHtml(keep));
+        continue;
+      }
+      const html = itemsHtml(b.items);
+      if (b.field === 'notice') {
+        const lab = b.label ? b.label.replace(/^[★☆◆■【\s]+|[★☆◆■】\s]+$/gu, '') : '';
+        if (html) notice.push((lab ? `<h3>${escHtml(lab)}</h3>` : '') + html);
+        continue;
+      }
+      const lab = b.label ? b.label.replace(/^[★☆◆■【\s]+|[★☆◆■】\s]+$/gu, '') : '';
+      addPart(b.field, lab, html);
+    }
+
+    for (const f of Object.keys(parts)) {
+      const ps = parts[f];
+      const needHd = (hd) => hd && normLabel(hd) !== normLabel(OTHER_LABEL[f] || '') && !(otherRule(hd) === f && cpLen(normLabel(hd)) <= 6);
+      payload[f] = ps.length === 1 && !needHd(ps[0][0]) ? ps[0][1]
+        : ps.map(([hd, h]) => (needHd(hd) ? `<p><strong>▼ ${escHtml(hd)}</strong></p>` : '') + h).join('');
+    }
+    if (!payload.o_company) {
+      for (const c of model.cells) {
+        const m = /会社名\s*[：:]\s*([^\n]+)/u.exec(cellText(c));
+        if (m) { payload.o_company = strip(m[1]); break; }
+      }
+    }
+    payload.agt_code = payload.o_ch_agt || findAgt(tab, fullTitle) || '';
+    payload.notice = notice.join('');
+    const qaClean = qaItems.filter(x => !(/^質問$/u.test(x.q) && (!x.a || /^回答$/u.test(x.a))));
+    payload.qa = qaClean.length ? pyDumps(qaClean) : '';
+    payload.o_spec = spec.length ? pyDumps(spec) : '';
+    payload.o_tmpl = tmpls.length ? pyDumps(tmpls) : '';
+    payload.url = urls.length ? pyDumps(urls) : '[]';
+    return finish();
+  }
+
   // ---------- メイン変換 ----------
   function convertSheet(model, book, tab) {
     tab = strip(tab);
@@ -518,6 +831,23 @@
       const v = strip(fmtValue(c.value));
       if (v && v !== '社外秘') { fullTitle = v.split('\n')[0]; break; }
     }
+
+    if (isOtherSheet(book, tab, fullTitle, allText)) {
+      const payload = {};
+      for (const k of ['area', 'country', 'city', 'cat', 'title', 'notice', 'co', 'sheet_embed', 'sch', 'qa',
+        'url', 'season_year', 'season_type', 'is_draft', 'tags', 'promo', 'product_url', 'agt_code', 'point']) payload[k] = '';
+      payload.is_draft = 'false';
+      const tags = [strip(book)];
+      if (tab.includes('取り扱い終了') || tab.includes('取扱終了') || tab.includes('工事中')) tags.push(tab.includes('工事中') ? '工事中' : '取り扱い終了');
+      return convertOther(model, book, tab, fullTitle, allText, payload, tags, { file: name, book, tab, area });
+    }
+    const redo = () => {
+      const payload = {};
+      for (const k of ['area', 'country', 'city', 'cat', 'title', 'notice', 'co', 'sheet_embed', 'sch', 'qa',
+        'url', 'season_year', 'season_type', 'is_draft', 'tags', 'promo', 'product_url', 'agt_code', 'point']) payload[k] = '';
+      payload.is_draft = 'false';
+      return convertOther(model, book, tab, fullTitle, allText, payload, [strip(book)], { file: name, book, tab, area });
+    };
 
     let cat = catOfBook(book) || detectCat(allText);
     const contentCat = detectCat(allText);
@@ -540,6 +870,7 @@
     const report = { file: name, book, tab, area };
 
     if (isList) {
+      Object.defineProperty(report, 'redoAsOther', { value: redo, enumerable: false });
       payload.cat = 'お役立ち情報';
       payload.area = '手配関連';
       payload.title = `【${area}】${tab}`;
@@ -693,9 +1024,44 @@
   // お役立ち情報で同名になるものは元ブック名で区別(Python main() と同じ)
   function finalize(results) {
     const cnt = new Map();
+    // ブックの半分以上が「その他」なら、一覧扱いになった残りのタブも「その他」として変換し直す
+    const books = new Map();
+    for (const x of results) { const b = x.report.book; if (!books.has(b)) books.set(b, []); books.get(b).push(x); }
+    for (const list of books.values()) {
+      const n = list.filter(x => x.payload.cat === 'その他').length;
+      if (n >= 2 && n * 2 >= list.length) {
+        list.forEach(x => {
+          if (x.payload.cat === 'お役立ち情報' && x.report.redoAsOther) {
+            const y = x.report.redoAsOther();
+            x.payload = y.payload; x.report = y.report;
+          }
+        });
+      }
+    }
+    // 「○○Q&A」タブは同じブックの「○○」に統合する
+    for (let i = results.length - 1; i >= 0; i--) {
+      const x = results[i];
+      if (x.payload.cat !== 'その他') continue;
+      const m = /^(.+?)\s*[QＱ]\s*[&＆]\s*[AＡ]$/u.exec(x.payload.title);
+      if (!m) continue;
+      const base = results.find(y => y !== x && y.payload.cat === 'その他' && y.report.book === x.report.book && y.payload.title === strip(m[1]));
+      if (!base || !x.payload.qa) continue;
+      const qa = (base.payload.qa ? JSON.parse(base.payload.qa) : []).concat(JSON.parse(x.payload.qa));
+      base.payload.qa = pyDumps(qa);
+      results.splice(i, 1);
+    }
+    // その他でサブカテゴリが決まらなかったタブは、同じブックで一番多いサブカテゴリに寄せる
+    const bySub = new Map();
+    for (const x of results) if (x.payload.cat === 'その他' && x.payload.area) {
+      const m = bySub.get(x.report.book) || new Map(); m.set(x.payload.area, (m.get(x.payload.area) || 0) + 1); bySub.set(x.report.book, m);
+    }
+    for (const x of results) if (x.payload.cat === 'その他' && !x.payload.area) {
+      const m = bySub.get(x.report.book);
+      x.payload.area = m ? Array.from(m.entries()).sort((a, b) => b[1] - a[1])[0][0] : 'その他';
+    }
     for (const x of results) { const k = x.payload.cat + '\u0000' + x.payload.title; cnt.set(k, (cnt.get(k) || 0) + 1); }
     for (const x of results) {
-      if (x.payload.cat === 'お役立ち情報' && cnt.get(x.payload.cat + '\u0000' + x.payload.title) > 1) {
+      if ((x.payload.cat === 'お役立ち情報' || x.payload.cat === 'その他') && cnt.get(x.payload.cat + '\u0000' + x.payload.title) > 1) {
         x.payload.title += `（${strip(x.report.book).replace(/）+$/u, '')}）`;
       }
     }
