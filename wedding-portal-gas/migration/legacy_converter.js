@@ -32,7 +32,7 @@
   // ---------- 元ブック名 -> エリア / 国 ----------
   const BOOK_AREA = [
     ['HWI', 'ハワイ'], ['Feel Hawaii', 'ハワイ'], ['ハワイ', 'ハワイ'],
-    ['沖縄', '沖縄'], ['Okinawa', '沖縄'],
+    ['沖縄', '沖縄'], ['Okinawa', '沖縄'], ['OKA', '沖縄'],
     ['GUM', 'グアム'], ['グアム', 'グアム'],
     ['DPS', 'バリ'],
     ['EUR', 'ヨーロッパ'],
@@ -888,7 +888,8 @@
     // Feel のプランは「沖縄」「ハワイ」フォルダの中に入れる(それ以外のエリアは「○○（Feel）」)
     payload.area = book.includes('Feel') && !FEEL_INTO_AREA.includes(area) ? `${area}（Feel）` : area;
     payload.country = countryOf(area, book, tab, fullTitle, allText);
-    payload.title = tab;
+    // 沖縄・ハワイに入れる Feel のプランは、同じ会場の通常プランと見分けられるよう「（Feel）」を付ける
+    payload.title = book.includes('Feel') && FEEL_INTO_AREA.includes(area) && !tab.endsWith('（Feel）') ? tab + '（Feel）' : tab;
     const allowed = new Set(cat === 'フォト' ? PHOTO_FIELDS : WED_FIELDS); allowed.add('x_agt_note');
     const fallback = cat === 'フォト' ? PHOTO_FALLBACK : WED_FALLBACK;
 

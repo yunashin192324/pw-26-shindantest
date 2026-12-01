@@ -13,7 +13,7 @@ def dec(n):
 # ---------- 元ブック名 -> エリア ----------
 BOOK_AREA = [
     ('HWI', 'ハワイ'), ('Feel Hawaii', 'ハワイ'), ('ハワイ', 'ハワイ'),
-    ('沖縄', '沖縄'), ('Okinawa', '沖縄'),
+    ('沖縄', '沖縄'), ('Okinawa', '沖縄'), ('OKA', '沖縄'),
     ('GUM', 'グアム'), ('グアム', 'グアム'),
     ('DPS', 'バリ'),
     ('EUR', 'ヨーロッパ'),
@@ -654,7 +654,8 @@ def convert(path, fname):
     # Feel のプランは別フォルダ「○○（Feel）」に分ける。ただし沖縄は「沖縄」フォルダの中に入れる
     payload['area'] = f'{area}（Feel）' if 'Feel' in book and area not in ('沖縄', 'ハワイ') else area
     payload['country'] = country_of(area, book, tab, full_title, all_text)
-    payload['title'] = tab
+    # 沖縄・ハワイに入れる Feel のプランは、同じ会場の通常プランと見分けられるよう「（Feel）」を付ける
+    payload['title'] = tab + '（Feel）' if 'Feel' in book and area in ('沖縄', 'ハワイ') and not tab.endswith('（Feel）') else tab
     allowed = (PHOTO_FIELDS if cat == 'フォト' else WED_FIELDS) | {'x_agt_note'}
     fallback = PHOTO_FALLBACK if cat == 'フォト' else WED_FALLBACK
 

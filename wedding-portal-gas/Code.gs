@@ -1200,7 +1200,8 @@ function mergeFolders(cat, from, to) {
 //   FIX_FEEL_OKINAWA: 「ウェディング ＞ 沖縄（Feel）」を「沖縄」へ
 //   FIX_MERGE_CHURA : 「美らの教会」と「美らの教会_」を統合
 //   FIX_FEEL_HAWAII : 「ウェディング ＞ ハワイ（Feel）」を「ハワイ」へ(同名のプランがあれば「（Feel）」を付ける)
-const ONE_TIME_FIXES = ['FIX_FEEL_OKINAWA', 'FIX_MERGE_CHURA', 'FIX_FEEL_HAWAII'];
+//   FIX_FEEL_SUFFIX : 沖縄・ハワイに入れた Feel のプラン名に「（Feel）」を付ける(通常の挙式プランと同名になるため)
+const ONE_TIME_FIXES = ['FIX_FEEL_OKINAWA', 'FIX_MERGE_CHURA', 'FIX_FEEL_HAWAII', 'FIX_FEEL_SUFFIX'];
 function runOneTimeFixes_() {
   let props, done;
   try {
@@ -1215,6 +1216,33 @@ function runOneTimeFixes_() {
   run('FIX_FEEL_OKINAWA', () => moveFolder_('ウェディング', '沖縄（Feel）', '沖縄'));
   run('FIX_MERGE_CHURA', () => fixMergeChura_());
   run('FIX_FEEL_HAWAII', () => fixFeelHawaii_());
+  run('FIX_FEEL_SUFFIX', () => fixFeelSuffix_());
+}
+
+function fixFeelSuffix_() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
+  if (!sheet || sheet.getLastRow() < 2) return;
+  const meta = sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues();
+  const lastCol = sheet.getLastColumn();
+  let n = 0;
+  meta.forEach((r, i) => {
+    const area = String(r[0]).trim(), title = String(r[4]).trim(), book = String(r[9] || '').split(',')[0].trim();
+    if (String(r[3]).trim() !== 'ウェディング' || ['沖縄', 'ハワイ'].indexOf(area) === -1 || book.indexOf('Feel') === -1) return;
+    const row = i + 2;
+    const rec = readPlanRow_(sheet, lastCol, row);
+    delete rec.status; delete rec.rowId;
+    // 旧シートのタブとの紐付け: 元の名前と「（Feel）」付きの名前の両方で対応できるようにする
+    const links = Array.isArray(rec.src) ? rec.src.slice() : [];
+    const add = (b, t) => { if (b && t && !links.some(l => l.b === b && l.t === t)) links.push({ b: b, t: t }); };
+    add(book, title.replace(/（Feel）$/, ''));
+    links.slice().forEach(l => { if (String(l.b).indexOf('Feel') !== -1 && !/（Feel）$/.test(l.t)) add(l.b, l.t + '（Feel）'); });
+    rec.src = links;
+    const newTitle = /（Feel）$/.test(title) ? title : title + '（Feel）';
+    rec.title = newTitle;
+    rewriteRowRecord_(sheet, row, rec, { 4: newTitle });
+    n++;
+  });
+  if (n) { SpreadsheetApp.flush(); bumpCache_(); }
 }
 
 function fixFeelHawaii_() {
@@ -1358,6 +1386,8 @@ function staleInfo_(rec, row, now) {
   const thisYear = now.getFullYear();
 
   // 1) タイトル・タグの終了表記
+  const wip = /作成中|（未）|\(未\)|手配方法調整中/.exec(title);
+  if (wip) bump(2, 'タイトルに「' + wip[0] + '」');
   const endWord = /受付終了|取り扱い終了|取扱終了|取扱い終了|販売終了|販売停止|取扱停止|取り扱いなし|取扱なし|取り扱い無し|新規ご案内中止|工事中|※\s*OLD|【OLD/i.exec(title + ' ' + tags);
   if (endWord) bump(3, 'タイトルに「' + endWord[0].replace(/\s/g, '') + '」');
 
