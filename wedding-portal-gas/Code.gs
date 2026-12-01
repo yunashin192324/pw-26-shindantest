@@ -10,6 +10,7 @@ const CONFIG = {
   SHEET_AGT: 'AGTマスタ', 
   SHEET_IMAGES: '画像DB', 
   SHEET_ORDER: '表示順',
+  SHEET_ALIAS: 'エリア読み替え',
   CACHE_TIME: 3600 
 };
 
@@ -525,6 +526,11 @@ function saveData(payload) {
 
   try {
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
+    // 統合で付けた旧シートとの紐付け(src)は編集画面に無いので、既存行から引き継ぐ
+    const keepRow = parseInt(payload.rowId, 10);
+    if (!payload.src && !isNaN(keepRow) && keepRow >= 2 && keepRow <= sheet.getLastRow()) {
+      try { const old = readPlanRow_(sheet, sheet.getLastColumn(), keepRow); if (old && old.src) payload.src = old.src; } catch (e) {}
+    }
     const fullJson = JSON.stringify(payload);
     const CHUNK_SIZE = 45000;
     const chunks = [];
@@ -1031,10 +1037,11 @@ function getLegacySyncIndex() {
       cat: String(r[3] || ''),
       book: tags[0] || '',
       edited: String(r[8] || '').trim() !== '',   // ポータルで保存されると更新日時が入る
-      fp: rec ? legacyFingerprints_(rec) : {}
+      fp: rec ? legacyFingerprints_(rec) : {},
+      links: rec && Array.isArray(rec.src) ? rec.src : []   // 統合で引き継いだ旧シートのタブ
     });
   }
-  return { status: "success", rows: rows };
+  return { status: "success", rows: rows, aliases: getAreaAliases_() };
 }
 
 function legacyRowValues_(payload, keepDraft) {
@@ -1070,6 +1077,7 @@ function applyLegacySync(items) {
         const lastCol = Math.max(sheet.getLastColumn(), 11);
         const old = sheet.getRange(rowId, 1, 1, lastCol).getValues()[0];
         backupData_('LEGACY_SYNC', rowId, old);
+        try { const oldRec = readPlanRow_(sheet, lastCol, rowId); if (oldRec && oldRec.src && !p.src) p.src = oldRec.src; } catch (e) {}
         const values = legacyRowValues_(p, String(cur[7] || '').trim());
         if (sheet.getMaxColumns() < values.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), values.length - sheet.getMaxColumns());
         sheet.getRange(rowId, 1, 1, lastCol).clearContent();
@@ -1131,3 +1139,119 @@ function applyLegacyMasters(agtRows, areas) {
   } finally { lock.releaseLock(); }
 }
 
+
+
+// ==========================================
+// ★フォルダ統合・プラン統合
+//   手入力の「バリ」と旧商説から取り込んだ「バリ島」のように重なったものを1つにまとめる
+// ==========================================
+function getAreaAliases_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_ALIAS);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues()
+    .map(r => ({ cat: String(r[0] || '').trim(), from: String(r[1] || '').trim(), to: String(r[2] || '').trim() }))
+    .filter(a => a.from && a.to && a.from !== a.to);
+}
+
+function saveAreaAlias_(cat, from, to) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(CONFIG.SHEET_ALIAS);
+  if (!sh) {
+    sh = ss.insertSheet(CONFIG.SHEET_ALIAS);
+    sh.appendRow(['カテゴリ(*=全部)', '統合元のフォルダ名', '統合先のフォルダ名']);
+  }
+  const list = getAreaAliases_().filter(a => !(a.cat === cat && a.from === from) && !(a.cat === cat && a.from === to));
+  list.forEach(a => { if (a.cat === cat && a.to === from) a.to = to; });   // A→B のあと B→C なら A→C に付け替え
+  list.push({ cat: cat, from: from, to: to });
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).clearContent();
+  if (list.length) sh.getRange(2, 1, list.length, 3).setValues(list.map(a => [a.cat, a.from, a.to]));
+}
+
+// 行の JSON を書き換える(更新日時の列はそのまま = 旧シート由来かどうかの目印を変えない)
+function rewriteRowRecord_(sheet, rowNum, rec, metaOverride) {
+  const lastCol = Math.max(sheet.getLastColumn(), 11);
+  const cur = sheet.getRange(rowNum, 1, 1, 11).getValues()[0];
+  const json = JSON.stringify(rec);
+  const chunks = [];
+  for (let i = 0; i < json.length; i += 45000) chunks.push(json.substring(i, i + 45000));
+  const meta = cur.slice();
+  Object.keys(metaOverride || {}).forEach(k => { meta[k] = metaOverride[k]; });
+  const values = meta.concat(chunks);
+  if (sheet.getMaxColumns() < values.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), values.length - sheet.getMaxColumns());
+  sheet.getRange(rowNum, 1, 1, lastCol).clearContent();
+  const range = sheet.getRange(rowNum, 1, 1, values.length);
+  range.setNumberFormat('@');
+  range.setValues([values]);
+}
+
+/** フォルダ(エリア/サブカテゴリ)の統合: cat のうち area=from の行を area=to に移す。cat='*' なら全カテゴリ */
+function mergeFolders(cat, from, to) {
+  if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  cat = String(cat || '').trim(); from = String(from || '').trim(); to = String(to || '').trim();
+  if (!cat || !from || !to || from === to) return { status: "error", message: "統合元と統合先を指定してください" };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error("System is busy.");
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
+    const last = sheet.getLastRow();
+    if (last < 2) return { status: "success", moved: 0 };
+    const meta = sheet.getRange(2, 1, last - 1, 5).getValues();
+    const lastCol = sheet.getLastColumn();
+    let moved = 0;
+    meta.forEach((r, i) => {
+      if (String(r[0] || '').trim() !== from) return;
+      if (cat !== '*' && String(r[3] || '').trim() !== cat) return;
+      const rowNum = i + 2;
+      backupData_('MERGE_FOLDER', rowNum, sheet.getRange(rowNum, 1, 1, lastCol).getValues()[0]);
+      const rec = readPlanRow_(sheet, lastCol, rowNum);
+      delete rec.status; delete rec.rowId;
+      rec.area = to;
+      rewriteRowRecord_(sheet, rowNum, rec, { 0: to });
+      moved++;
+    });
+    saveAreaAlias_(cat, from, to);   // 次回以降の「旧商説から更新」も統合先に入るようにする
+    SpreadsheetApp.flush();
+    bumpCache_();
+    return { status: "success", moved: moved };
+  } finally { lock.releaseLock(); }
+}
+
+/** プランの統合: merged の内容を keepId の行に保存し、dropId の行を削除する(両方バックアップ) */
+function mergePlans(keepId, dropId, merged, expect) {
+  if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  const keep = parseInt(keepId, 10), drop = parseInt(dropId, 10);
+  if (isNaN(keep) || isNaN(drop) || keep < 2 || drop < 2 || keep === drop) return { status: "error", message: "統合するプランが正しくありません" };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error("System is busy.");
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
+    const lastCol = Math.max(sheet.getLastColumn(), 11);
+    const kRow = sheet.getRange(keep, 1, 1, lastCol).getValues()[0];
+    const dRow = sheet.getRange(drop, 1, 1, lastCol).getValues()[0];
+    expect = expect || {};
+    if (String(kRow[4] || '').trim() !== String(expect.keepTitle || '').trim() || String(dRow[4] || '').trim() !== String(expect.dropTitle || '').trim()) {
+      return { status: "error", message: "他の人が先に変更したため統合できませんでした。画面を更新してやり直してください。" };
+    }
+    const kRec = readPlanRow_(sheet, lastCol, keep), dRec = readPlanRow_(sheet, lastCol, drop);
+    // 旧シートとの紐付けを両方ぶん引き継ぐ(次の「旧商説から更新」で同じプランが新規として出てこないように)
+    const links = [];
+    const addLink = (b, t) => { b = String(b || '').trim(); t = String(t || '').trim(); if (b && t && !links.some(l => l.b === b && l.t === t)) links.push({ b: b, t: t }); };
+    [kRec, dRec].forEach(r => (Array.isArray(r.src) ? r.src : []).forEach(l => addLink(l.b, l.t)));
+    [kRow, dRow].forEach(r => addLink(String(r[9] || '').split(',')[0], r[4]));
+    const payload = Object.assign({}, merged || {});
+    delete payload.status; delete payload.rowId; delete payload.updated_at;
+    payload.src = links;
+    backupData_('MERGE_KEEP', keep, kRow);
+    backupData_('MERGE_DROP', drop, dRow);
+    const ts = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy/MM/dd HH:mm:ss");
+    rewriteRowRecord_(sheet, keep, payload, {
+      0: payload.area || '', 1: payload.country || '', 2: payload.city || '', 3: payload.cat || '', 4: payload.title || '',
+      5: payload.season_year || '', 6: payload.season_type || '', 7: payload.is_draft || 'false', 8: ts,
+      9: payload.tags || '', 10: payload.product_url || ''
+    });
+    sheet.getRange(drop, 1, 1, sheet.getMaxColumns()).clearContent();
+    SpreadsheetApp.flush();
+    bumpCache_();
+    return { status: "success", id: keep };
+  } finally { lock.releaseLock(); }
+}
