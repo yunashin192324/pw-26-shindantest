@@ -446,6 +446,7 @@ function searchPlans(keyword) {
 function warmSearchIndex() {
   try {
     const isAdmin = checkAdmin_(Session.getActiveUser().getEmail().toLowerCase() || "unknown");
+    try { pruneBackups_(); } catch (e) { console.log('pruneBackups_: ' + e.message); }
     const key = (isAdmin ? 'HEAVY2_ADMIN_' : 'HEAVY2_USER_') + getCacheVer_();
     if (CacheService.getScriptCache().get(key)) return { status: "success", warm: true };
     getSearchIndex_(isAdmin);
@@ -1072,8 +1073,11 @@ function applyLegacySync(items) {
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
     let updated = 0, added = 0;
     const skipped = [];
+    const linkMap = getLinkMap_();
+    const linkBase = Object.keys(linkMap).length ? ScriptApp.getService().getUrl() : '';
     items.forEach(it => {
-      const p = it.payload || {};
+      let p = it.payload || {};
+      if (linkBase) { const res = replaceOldLinks_(JSON.stringify(p), linkMap, linkBase); if (res.n) p = JSON.parse(res.text); }
       if (!p.title || !p.cat) return;
       const rowId = parseInt(it.rowId, 10);
       if (!isNaN(rowId) && rowId >= 2) {
@@ -1361,6 +1365,7 @@ function mergePlans_(keepId, dropId, merged, expect) {
       9: payload.tags || '', 10: payload.product_url || ''
     });
     sheet.getRange(drop, 1, 1, sheet.getMaxColumns()).clearContent();
+    try { redirectPortalLinks_(sheet, drop, keep); } catch (e) { console.log('redirectPortalLinks_: ' + e.message); }
     SpreadsheetApp.flush();
     bumpCache_();
     return { status: "success", id: keep };
@@ -1447,4 +1452,222 @@ function getStaleReport() {
   const out = {};
   Object.keys(heavy).forEach(id => { if (heavy[id].stale) out[id] = heavy[id].stale; });
   return { status: "success", stale: out, today: fmtYmd_(new Date()) };
+}
+
+// ==========================================
+// ★旧スプレッドシートへのリンクを、ポータルのページへのリンクに置き換える(管理者)
+//   旧商説のセルにある「商説はこちら」などのリンク(docs.google.com/spreadsheets/d/…#gid=…)は、
+//   旧シートを片付けると切れてしまうため、対応するポータルのページ(?id=行番号)に差し替える。
+//   対応は「リンク置き換え表」シートに書き出すので、自動で分からなかったものは手で行番号を入れられる。
+// ==========================================
+const LINK_MAP_SHEET = 'リンク置き換え表';
+// (JSON文字列の中でも使うので、「\"」の \ をリンクに含めない)
+const OLD_SHEET_LINK_RE = /https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]+)\/[^"'<>\s\\]*?[#&?]gid=(\d+)[^"'<>\s\\]*/g;
+
+function normTitle_(s) {
+  return String(s || '').normalize('NFKC').replace(/^【[^】]*】/, '').replace(/[（(][^）)]*[）)]$/, '')
+    .replace(/\s+\(\d+\)$/, '').replace(/[\s　・_\-－]/g, '').toLowerCase();
+}
+
+// シート1を読み、各行の JSON と旧シートとの紐付け(ブック名/タブ名)を集める
+function readAllRecords_(sheet) {
+  const values = sheet.getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    const title = String(r[4] || '').trim();
+    if (!title) continue;
+    let rec = null, start = -1;
+    for (const idx of [11, 10, 8, 7, 5]) {
+      if (String(r[idx] || '').trim().startsWith('{')) { rec = parseJsonSafe_(r.slice(idx).join('')); if (rec) { start = idx; break; } }
+    }
+    out.push({ row: i + 1, title: title, cat: String(r[3] || ''), book: String(r[9] || '').split(',')[0].trim(), rec: rec, start: start, raw: r });
+  }
+  return out;
+}
+
+function getLinkMap_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LINK_MAP_SHEET);
+  const map = {};
+  if (!sh || sh.getLastRow() < 2) return map;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 9).getValues().forEach(r => {
+    const id = String(r[0] || '').trim(), gid = String(r[1] || '').trim(), to = parseInt(r[6], 10);
+    if (id && gid) map[id + '#' + gid] = { to: isNaN(to) ? null : to, book: String(r[2] || ''), tab: String(r[3] || ''), how: String(r[8] || '') };
+  });
+  return map;
+}
+
+/** 旧シートへのリンクを調べて「リンク置き換え表」を作る(手で入れた行番号は残す) */
+function scanOldSheetLinks() {
+  if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(CONFIG.SHEET_MAIN);
+  const recs = readAllRecords_(sheet);
+  // リンクを集める: id#gid -> { count, pages:Set, texts:Set }
+  const links = {};
+  recs.forEach(x => {
+    if (!x.rec) return;
+    const json = JSON.stringify(x.rec);
+    const anchor = /<a [^>]*href=\\?"(https:\/\/docs\.google\.com\/spreadsheets\/[^"\\]+)\\?"[^>]*>([^<]{0,60})<\/a>/g;
+    const textOf = {};
+    let m;
+    while ((m = anchor.exec(json))) textOf[m[1]] = m[2];
+    OLD_SHEET_LINK_RE.lastIndex = 0;
+    while ((m = OLD_SHEET_LINK_RE.exec(json))) {
+      const k = m[1] + '#' + m[2];
+      const L = links[k] || (links[k] = { id: m[1], gid: m[2], count: 0, pages: {}, texts: {} });
+      L.count++;
+      L.pages[x.title] = 1;
+      const t = textOf[m[0]];
+      if (t) L.texts[t.trim()] = 1;
+    }
+  });
+  // ポータルの行を「ブック名＋タブ名」「タイトル」で引けるようにする
+  const byBookTab = {}, byTitle = {};
+  recs.forEach(x => {
+    const add = (b, t) => { if (b && t) byBookTab[normTitle_(b) + '|' + normTitle_(t)] = x.row; };
+    add(x.book, x.title);
+    if (x.rec && Array.isArray(x.rec.src)) x.rec.src.forEach(l => add(l.b, l.t));
+    const n = normTitle_(x.title);
+    (byTitle[n] = byTitle[n] || []).push(x.row);
+  });
+  // 旧スプレッドシートを開けるなら、gid→タブ名を正確に調べる(開けない場合は推測)
+  const sheetsOf = {};
+  Object.keys(links).map(k => links[k].id).filter((v, i, a) => a.indexOf(v) === i).forEach(id => {
+    try {
+      const book = SpreadsheetApp.openById(id);
+      const tabs = {};
+      book.getSheets().forEach(s => { tabs[String(s.getSheetId())] = s.getName(); });
+      sheetsOf[id] = { name: book.getName(), tabs: tabs };
+    } catch (e) { sheetsOf[id] = null; }
+  });
+  const old = getLinkMap_();
+  const rowsOut = [];
+  let auto = 0, manual = 0, unknown = 0, unopened = 0;
+  Object.keys(links).sort((a, b) => links[b].count - links[a].count).forEach(k => {
+    const L = links[k];
+    const info = sheetsOf[L.id];
+    const book = info ? info.name : (old[k] ? old[k].book : '');
+    const tab = info ? (info.tabs[L.gid] || '') : (old[k] ? old[k].tab : '');
+    // 前回自動で決めたものは調べ直す。人が入れた(または直した)行番号はそのまま使う
+    const prev = old[k] && old[k].to ? old[k] : null;
+    let to = prev && !/^自動/.test(prev.how) ? prev.to : null, how = to ? '手入力' : '';
+    if (!to && book && tab) { to = byBookTab[normTitle_(book) + '|' + normTitle_(tab)] || null; if (to) how = '自動（タブ名）'; }
+    if (!to && tab) { const c = byTitle[normTitle_(tab)]; if (c && c.length === 1) { to = c[0]; how = '自動（タブ名）'; } }
+    if (!to) {
+      // リンクの文字(「商説はこちら」など以外)がプラン名と一致すれば、それを使う
+      const cands = Object.keys(L.texts).filter(t => !/こちら|コチラ|クリック|リンク|^商説|^詳細/.test(t))
+        .map(t => byTitle[normTitle_(t)]).filter(c => c && c.length === 1).map(c => c[0]);
+      if (cands.length && cands.every(c => c === cands[0])) { to = cands[0]; how = '自動（リンクの文字）'; }
+    }
+    if (!to && prev) { to = prev.to; how = prev.how || '手入力'; }
+    if (how === '手入力') manual++; else if (to) auto++; else unknown++;
+    if (!info) unopened++;
+    const target = to ? recs.filter(x => x.row === to)[0] : null;
+    rowsOut.push([L.id, L.gid, book, tab, L.count, Object.keys(L.texts).slice(0, 3).join(' / '), to || '',
+      target ? target.title : '', to ? how : (info ? '対応するページなし' : '旧シートを開けないため不明（G列に行番号を入れると置き換わります）'),
+      Object.keys(L.pages).slice(0, 3).join(' / ')]);
+  });
+  let sh = ss.getSheetByName(LINK_MAP_SHEET);
+  if (!sh) sh = ss.insertSheet(LINK_MAP_SHEET);
+  sh.clearContents();
+  sh.getRange(1, 1, 1, 10).setValues([['旧スプレッドシートID', 'gid', '旧ブック名', '旧タブ名', '使われている数', 'リンクの文字(例)',
+    '置き換え先の行番号(シート1)', '置き換え先のタイトル', '状態', '使われているページ(例)']]);
+  if (rowsOut.length) {
+    const rg = sh.getRange(2, 1, rowsOut.length, 10);
+    rg.setNumberFormat('@');
+    rg.setValues(rowsOut.map(r => r.map(v => String(v))));
+  }
+  const total = rowsOut.reduce((a, r) => a + Number(r[4]), 0);
+  const ready = rowsOut.filter(r => r[6]).reduce((a, r) => a + Number(r[4]), 0);
+  return { status: "success", distinct: rowsOut.length, total: total, replaceable: ready, auto: auto, manual: manual, unknown: unknown,
+    unopened: unopened, books: Object.keys(sheetsOf).length };
+}
+
+function portalUrl_(row) { return ScriptApp.getService().getUrl() + '?id=' + row; }
+
+// 文字列の中の旧シートリンクを、表にある置き換え先へ差し替える
+function replaceOldLinks_(text, map, baseUrl) {
+  OLD_SHEET_LINK_RE.lastIndex = 0;
+  let n = 0;
+  const out = String(text).replace(OLD_SHEET_LINK_RE, (all, id, gid) => {
+    const e = map[id + '#' + gid];
+    if (!e || !e.to) return all;
+    n++;
+    return baseUrl + '?id=' + e.to;
+  });
+  return { text: out, n: n };
+}
+
+/** 「リンク置き換え表」に従って、シート1の本文のリンクを差し替える */
+function applyOldSheetLinks() {
+  if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error("System is busy.");
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
+    const map = getLinkMap_();
+    const base = ScriptApp.getService().getUrl();
+    let replaced = 0, pages = 0;
+    readAllRecords_(sheet).forEach(x => {
+      if (!x.rec) return;
+      const res = replaceOldLinks_(JSON.stringify(x.rec), map, base);
+      if (!res.n) return;
+      const rec = JSON.parse(res.text);
+      delete rec.status; delete rec.rowId;
+      backupData_('LINK_REPLACE', x.row, x.raw);
+      rewriteRowRecord_(sheet, x.row, rec, {});
+      replaced += res.n; pages++;
+    });
+    SpreadsheetApp.flush();
+    bumpCache_();
+    return { status: "success", replaced: replaced, pages: pages };
+  } finally { lock.releaseLock(); }
+}
+
+// ==========================================
+// ★バックアップシートの整理: 1年以上前の記録を1日1回だけ消す(裏の処理で実行)
+// ==========================================
+function pruneBackups_() {
+  const props = PropertiesService.getScriptProperties();
+  const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy/MM/dd');
+  if (props.getProperty('BACKUP_PRUNED_ON') === today) return 0;
+  props.setProperty('BACKUP_PRUNED_ON', today);
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_BACKUP);
+  if (!sh || sh.getLastRow() < 3) return 0;
+  const cutoff = new Date(); cutoff.setFullYear(cutoff.getFullYear() - 1);
+  const stamps = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  // 追記順(古い順)に並んでいるので、先頭から1年以上前のものを数える
+  let n = 0;
+  for (; n < stamps.length; n++) {
+    const v = stamps[n][0];
+    const d = v instanceof Date ? v : new Date(String(v).replace(/\//g, '-').replace(' ', 'T'));
+    if (isNaN(d) || d >= cutoff) break;
+  }
+  if (n > 0) sh.deleteRows(2, n);
+  return n;
+}
+
+
+// 統合で消した行(from)を指すポータル内リンクを、残した行(to)へ付け替える
+function redirectPortalLinks_(sheet, from, to) {
+  const re = new RegExp('(\\?id=)' + from + '(?![0-9])', 'g');
+  const lastCol = sheet.getLastColumn();
+  readAllRecords_(sheet).forEach(x => {
+    if (!x.rec) return;
+    const json = JSON.stringify(x.rec);
+    if (!re.test(json)) return;
+    re.lastIndex = 0;
+    const rec = JSON.parse(json.replace(re, '$1' + to));
+    delete rec.status; delete rec.rowId;
+    rewriteRowRecord_(sheet, x.row, rec, {});
+  });
+  // 置き換え表の行番号も付け替える
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LINK_MAP_SHEET);
+  if (sh && sh.getLastRow() > 1) {
+    const g = sh.getRange(2, 7, sh.getLastRow() - 1, 1).getValues();
+    let changed = false;
+    g.forEach(r => { if (parseInt(r[0], 10) === from) { r[0] = String(to); changed = true; } });
+    if (changed) sh.getRange(2, 7, g.length, 1).setValues(g);
+  }
 }

@@ -104,6 +104,8 @@
     .sec-title { font-size: 17px; font-weight: 800; margin: 40px 0 15px 0; color: #111; display: flex; align-items: center; gap: 8px; border-bottom: 2px solid #f0f4f8; padding-bottom: 8px; }
     .sec-title::before { content: "■"; color: var(--c-primary); font-size: 18px; }
     .sec-title-full { font-size: 19px; border-bottom: 2px solid var(--c-border); }
+    .area-list-link .p-link-text { color:var(--c-primary); font-weight:bold; }
+    .area-list-badge { background:#fff3d6; color:#9a6200; border:1px solid #f3d38f; font-size:10px; padding:1px 6px; border-radius:10px; font-weight:bold; white-space:nowrap; }
     /* ★店舗区分ごとの手配方法 */
     .sv-bar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; background:#f4f8fc; border:1px solid #cfe2f7; border-radius:8px; padding:8px 12px; margin-bottom:14px; font-size:13px; font-weight:bold; color:var(--c-primary); }
     .sv-bar button { border:1px solid #b3d4fc; background:#fff; color:var(--c-primary); border-radius:16px; padding:4px 14px; font-size:13px; font-weight:bold; cursor:pointer; }
@@ -155,6 +157,7 @@
     .lv-same { color:#9aa7b4; }
     .lv-yes { color:#1e7b46; font-weight:bold; }
     .lv-no { color:#b8c2cc; }
+    a.portal-link { font-weight:bold; }
     /* ★古いページの目印(管理者のみ) */
     .stale-badge { flex-shrink:0; font-size:10px; font-weight:bold; padding:1px 6px; border-radius:10px; margin-left:6px; white-space:nowrap; }
     .stale-badge.l3 { background:#fde2e1; color:#c62828; border:1px solid #f5b5b2; }
@@ -2368,6 +2371,21 @@ const Versions = {
   },
 };
 
+// ★エリアの一覧・比較表: 「お役立ち情報」にある【ヨーロッパ】フォトプラン取り扱い一覧 などを、フォト／ウェディングの各エリアの先頭にも出す
+const AreaLists = {
+  find(cat, area) {
+    const all = (State.allPlans || []).filter(p => p.cat === 'お役立ち情報');
+    return all.filter(p => {
+      const m = /^【([^】]+)】/.exec(p.title || '');
+      if (!m || m[1] !== area) return false;
+      // 元のブック名で挙式／フォトを見分ける(フォトプラン商説 → フォト、それ以外 → ウェディング)
+      const book = String(p.tags || '').split(',')[0];
+      const isPhoto = /フォト/.test(book) || (!book && /フォト/.test(p.title));
+      return cat === 'フォト' ? isPhoto : !isPhoto;
+    });
+  },
+};
+
 // ★店舗区分ごとの手配方法(「▼ AVA・一般店共通 ／ …」「▼ 東日本AVA店舗（2024/6/1～） ／ …」など)を切り替えて表示する
 //   AVA店舗: 一般店だけの手順を隠す / 一般店: AVA店舗だけの手順を隠す(共通の手順はどちらでも表示)
 const StoreView = {
@@ -2903,8 +2921,39 @@ const MergeTool = {
         <div style="flex:1;"><div><b>${esc(a.title)}</b> <span class="ls-meta">${esc(a.pathStr)}</span></div><div><b>${esc(b.title)}</b> <span class="ls-meta">${esc(b.pathStr)}</span></div></div>
         <button class="btn-primary btn-sm" onclick="PlanMerge.open(${a.id}, ${b.id})">統合する</button></div>`).join('')
       : `<div class="ls-meta">同じ名前のプランの重なりは見つかりませんでした。名前が違う場合は、プラン画面の「統合」ボタンから相手を選んで統合できます。</div>`;
+    h += `<div class="ls-sec" style="color:#1a5293; margin-top:22px;"><i class="bi bi-link-45deg"></i> 旧スプレッドシートへのリンクの置き換え</div>
+      <div class="ls-meta" style="margin-bottom:8px; line-height:1.7;">本文の「商説はこちら」などのリンクが、旧スプレッドシートの別のタブを指しています。旧シートを片付けると切れてしまうので、ポータルのページへのリンクに置き換えます。
+        「調べる」で対応表（スプレッドシートの「リンク置き換え表」シート）を作ります。自動で分からなかったものは、その表のG列にポータルの行番号を入れてから「置き換える」を押してください。置き換え前の内容はバックアップシートに残ります。</div>
+      <div class="ls-row" style="align-items:center; flex-wrap:wrap;">
+        <button class="btn-outline btn-sm" onclick="MergeTool.scanLinks(this)"><i class="bi bi-search"></i> 調べる</button>
+        <button class="btn-primary btn-sm" onclick="MergeTool.applyLinks(this)"><i class="bi bi-arrow-left-right"></i> 置き換える</button>
+        <span id="mg-link-result" class="ls-meta"></span></div>`;
     MergeTool.shell('<i class="bi bi-intersect"></i> フォルダ・重複の整理', h);
     MergeTool.fillFrom();
+  },
+  async scanLinks(btn) {
+    const out = document.getElementById('mg-link-result');
+    btn.disabled = true; out.textContent = '調べています…（少し時間がかかります）';
+    try {
+      const r = await API.scanOldSheetLinks();
+      if (!r || r.status !== 'success') throw new Error((r && r.message) || '調べられませんでした');
+      out.innerHTML = `旧シートへのリンク <b>${r.total}</b>個（${r.distinct}種類）のうち、<b>${r.replaceable}</b>個を置き換えられます。` +
+        `<br>自動で対応 ${r.auto}種類 ／ 手入力 ${r.manual}種類 ／ 不明 ${r.unknown}種類` +
+        (r.unopened ? `<br>※旧スプレッドシート${r.books}冊のうち${r.unopened}冊は開けなかったため、リンクの文字から推測しています。不明なものは「リンク置き換え表」のG列に行番号を入れてください。` : '');
+    } catch (e) { out.textContent = e.message; }
+    finally { btn.disabled = false; }
+  },
+  async applyLinks(btn) {
+    if (!confirm('「リンク置き換え表」で置き換え先が決まっているリンクを、ポータルのページへのリンクに置き換えます。よろしいですか？')) return;
+    const out = document.getElementById('mg-link-result');
+    btn.disabled = true; out.textContent = '置き換えています…';
+    try {
+      const r = await API.applyOldSheetLinks();
+      if (!r || r.status !== 'success') throw new Error((r && r.message) || '置き換えられませんでした');
+      out.innerHTML = `<b>${r.replaced}</b>個のリンクを置き換えました（${r.pages}ページ）。`;
+      Prefetch.clear();
+    } catch (e) { out.textContent = e.message; }
+    finally { btn.disabled = false; }
   },
   fillFrom() {
     const F = MergeTool.folders();
@@ -4250,6 +4299,17 @@ const CMS = {
         };
         
         group.className = 'group';
+        if (lvl === 1 && (path[0] === 'フォト' || path[0] === 'ウェディング')) {
+          AreaLists.find(path[0], k).forEach(p => {
+            const a = document.createElement('div');
+            a.className = 'p-link area-list-link';
+            a.style.paddingLeft = `${25 + (lvl * 15)}px`;
+            a.dataset.action = 'viewPlanSearch';
+            a.dataset.payload = p.id;
+            a.innerHTML = `<i class="bi bi-table p-link-icon"></i> <span class="p-link-text" title="${escH(p.title)}">${escH(p.title.replace(/^【[^】]*】/, ''))}</span><div class="p-link-badges"><span class="area-list-badge">${/一覧|比較|早見/.test(p.title) ? '一覧' : '資料'}</span></div>`;
+            group.appendChild(a);
+          });
+        }
 
         if (Array.isArray(obj[k])) {
           const grouped = {};
@@ -5006,12 +5066,19 @@ const CMS = {
     document.getElementById('d-content').innerHTML = `      ${tabsHtmlRender}       <div id="pane-basic" class="smart-pane active">${paneBasicHtml}</div>       ${showTabs ?`<div id="pane-flow" class="smart-pane">${paneFlowHtml || '<p style="color:#888;">登録されていません。</p>'}</div>`: ''}       ${showTabs ?`<div id="pane-qa" class="smart-pane">${paneQaHtml || '<p style="color:#888;">登録されていません。</p>'}</div>`: ''}    `;
 
     StoreView.apply(document.getElementById('d-content'));
+    document.querySelectorAll('#d-content a[href]').forEach(a => {
+      const m = /\/(exec|dev)\?id=(\d+)$/.exec(a.getAttribute('href') || '');
+      if (!m) return;
+      a.classList.add('portal-link');
+      a.innerHTML = a.innerHTML.replace(/^リンクを開く$/, 'ページを開く');
+      a.addEventListener('click', (ev) => { if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return; ev.preventDefault(); Controller.loadDetail(parseInt(m[2], 10)); });
+    });
 
     const freeFmt = document.getElementById('other-free-format');
     if (freeFmt) {
         freeFmt.querySelectorAll('a').forEach(a => {
           a.setAttribute('target', '_blank');
-          a.className = 'inline-link-btn';
+          a.classList.add('inline-link-btn');
         });
     }
 
@@ -5435,7 +5502,8 @@ const Controller = {
               fullText: p.fullText,
               p_av: p.p_av, 
               p_bk: p.p_bk, 
-              agt_code: p.agt_code 
+              agt_code: p.agt_code,
+              tags: p.tags || ''
             });
           });
         } else {
