@@ -3276,8 +3276,9 @@ const Linter = {
         issues.push("タイトル未設定またはコピーのまま");
       }
       if (p.cat === 'フォト' || p.cat === 'ウェディング') {
-        if (!heavy.p_av || heavy.p_av === '<p><br></p>') issues.push("「空き状況確認方法」が未入力");
-        if (!heavy.p_bk || heavy.p_bk === '<p><br></p>') issues.push("「予約方法」が未入力");
+        // 旧商説は「空き照会/予約・変更・CXL方法」として空き状況確認の欄に予約方法も書かれていることが多いので、どちらかに入っていればOK
+        const filledAv = heavy.p_av && heavy.p_av !== '<p><br></p>', filledBk = heavy.p_bk && heavy.p_bk !== '<p><br></p>';
+        if (!filledAv && !filledBk) issues.push("「空き状況確認・予約方法」が未入力");
         if (heavy.agt_code && !State.agtMaster[heavy.agt_code]) issues.push("マスタに存在しないAGTコードを使用");
       }
       if (issues.length > 0) {
