@@ -64,6 +64,8 @@
     ['ハウステンボス', '長崎'], ['石垣', '八重山'], ['竹富', '八重山'], ['西表', '八重山'],
   ];
 
+  const FEEL_INTO_AREA = ['沖縄'];
+
   function areaOf(book) {
     for (const [k, v] of BOOK_AREA) if (book.includes(k)) return v;
     return 'その他';
@@ -883,7 +885,8 @@
     }
 
     payload.cat = cat;
-    payload.area = book.includes('Feel') ? `${area}（Feel）` : area;
+    // Feel のプランは別フォルダ「○○（Feel）」に分ける。ただし沖縄は「沖縄」フォルダの中に入れる
+    payload.area = book.includes('Feel') && !FEEL_INTO_AREA.includes(area) ? `${area}（Feel）` : area;
     payload.country = countryOf(area, book, tab, fullTitle, allText);
     payload.title = tab;
     const allowed = new Set(cat === 'フォト' ? PHOTO_FIELDS : WED_FIELDS); allowed.add('x_agt_note');

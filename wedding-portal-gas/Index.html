@@ -945,6 +945,8 @@
     ['ハウステンボス', '長崎'], ['石垣', '八重山'], ['竹富', '八重山'], ['西表', '八重山'],
   ];
 
+  const FEEL_INTO_AREA = ['沖縄'];
+
   function areaOf(book) {
     for (const [k, v] of BOOK_AREA) if (book.includes(k)) return v;
     return 'その他';
@@ -1764,7 +1766,8 @@
     }
 
     payload.cat = cat;
-    payload.area = book.includes('Feel') ? `${area}（Feel）` : area;
+    // Feel のプランは別フォルダ「○○（Feel）」に分ける。ただし沖縄は「沖縄」フォルダの中に入れる
+    payload.area = book.includes('Feel') && !FEEL_INTO_AREA.includes(area) ? `${area}（Feel）` : area;
     payload.country = countryOf(area, book, tab, fullTitle, allText);
     payload.title = tab;
     const allowed = new Set(cat === 'フォト' ? PHOTO_FIELDS : WED_FIELDS); allowed.add('x_agt_note');
@@ -2290,6 +2293,13 @@ const MergeTool = {
         if (a && a === b) sug.push([cat, names[i], names[j]]);
       }
     });
+    // 1b) 「沖縄（Feel）」のように括弧付きの名前で、括弧なしの「沖縄」が他のカテゴリやエリアマスタにあるもの → 名前を変えて入れる
+    const known = new Set((State.areaMaster || []).concat(...Object.values(F).map(o => Object.keys(o))));
+    const ren = [];
+    Object.keys(F).forEach(cat => Object.keys(F[cat]).forEach(n => {
+      const base = n.replace(/[（(][^）)]*[）)]\s*$/, '').trim();
+      if (base && base !== n && !F[cat][base] && known.has(base)) ren.push([cat, n, base]);
+    }));
     // 2) 同じカテゴリで、フォルダ名が似ていてタイトルが同じプラン
     const dups = [];
     const byKey = new Map();
@@ -2308,7 +2318,10 @@ const MergeTool = {
         <div style="flex:1; min-width:220px;"><b>${esc(cat)}</b>：「${esc(a)}」(${F[cat][a]}件) と 「${esc(b)}」(${F[cat][b]}件)</div>
         <button class="btn-outline btn-sm" onclick="MergeTool.folder('${esc(cat)}', '${esc(b)}', '${esc(a)}')">「${esc(a)}」にまとめる</button>
         <button class="btn-outline btn-sm" onclick="MergeTool.folder('${esc(cat)}', '${esc(a)}', '${esc(b)}')">「${esc(b)}」にまとめる</button></div>`).join('')
-      : `<div class="ls-meta" style="margin-bottom:8px;">名前の似ているフォルダは見つかりませんでした。</div>`;
+      : (ren.length ? '' : `<div class="ls-meta" style="margin-bottom:8px;">名前の似ているフォルダは見つかりませんでした。</div>`);
+    h += ren.map(([cat, n, base]) => `<div class="ls-row" style="align-items:center; flex-wrap:wrap;">
+        <div style="flex:1; min-width:220px;"><b>${esc(cat)}</b>：「${esc(n)}」(${F[cat][n]}件) を「${esc(base)}」フォルダに入れる</div>
+        <button class="btn-primary btn-sm" onclick="MergeTool.folder('${esc(cat)}', '${esc(n)}', '${esc(base)}')">「${esc(base)}」に入れる</button></div>`).join('');
     h += `<div class="ls-row" style="align-items:center; flex-wrap:wrap; background:#f8f9fa;">
         <span style="font-weight:bold;">手動で：</span>
         <select id="mg-cat" class="form-control" style="max-width:150px;" onchange="MergeTool.fillFrom()">${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>
