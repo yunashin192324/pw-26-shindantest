@@ -104,6 +104,45 @@
     .sec-title { font-size: 17px; font-weight: 800; margin: 40px 0 15px 0; color: #111; display: flex; align-items: center; gap: 8px; border-bottom: 2px solid #f0f4f8; padding-bottom: 8px; }
     .sec-title::before { content: "■"; color: var(--c-primary); font-size: 18px; }
     .sec-title-full { font-size: 19px; border-bottom: 2px solid var(--c-border); }
+    /* ★一覧・比較表の専用表示 */
+    .lv-notes { background:#fffbea; border:1px solid #f3e2a6; border-radius:8px; padding:12px 16px; font-size:13.5px; line-height:1.7; margin-bottom:14px; white-space:pre-wrap; }
+    .lv-notes hr { border:none; border-top:1px dashed #e6d29c; margin:8px 0; }
+    .lv-notes-bottom { margin-top:16px; }
+    .lv-toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; padding:6px 0; }
+    .lv-search { flex:1; min-width:220px; display:flex; align-items:center; gap:6px; border:1px solid var(--c-border); border-radius:20px; padding:6px 12px; background:#fff; }
+    .lv-search input { border:none; outline:none; flex:1; font-size:14px; background:transparent; }
+    .lv-toggle { display:flex; border:1px solid var(--c-border); border-radius:6px; overflow:hidden; }
+    .lv-toggle button { border:none; background:#fff; padding:6px 12px; font-size:13px; cursor:pointer; color:var(--c-sub); }
+    .lv-toggle button.active { background:var(--c-primary); color:#fff; }
+    .lv-count { font-size:12px; color:var(--c-sub); }
+    .lv-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:14px; }
+    .lv-card { background:#fff; border:1px solid var(--c-border); border-top:4px solid var(--c-primary); border-radius:8px; padding:14px 16px; font-size:13.5px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
+    .lv-name { font-size:16px; font-weight:800; color:#111; line-height:1.4; }
+    .lv-sub { font-size:12px; color:var(--c-sub); margin-top:3px; line-height:1.5; }
+    .lv-point { background:#fffcf0; border:1px solid #f5e4b5; color:#6b5200; border-radius:6px; padding:8px 10px; margin:10px 0 4px; font-size:13px; line-height:1.6; }
+    .lv-point i { color:#b58900; }
+    .lv-fields { margin:10px 0 0; display:grid; grid-template-columns:auto 1fr; gap:6px 10px; }
+    .lv-fields dt { font-size:11.5px; font-weight:bold; color:var(--c-primary); white-space:nowrap; padding-top:2px; }
+    .lv-fields dt.lv-nolabel { padding:0; }
+    .lv-fields dd { margin:0; line-height:1.6; word-break:break-word; }
+    .lv-fields dd a, .lv-cmp a, .lv-rows a { display:inline-block; background:#eef5fd; border:1px solid #b3d4fc; border-radius:12px; padding:1px 9px; margin:1px 2px; font-size:12px; text-decoration:none; color:var(--c-primary); font-weight:bold; }
+    .lv-status { display:inline-block; font-size:11px; font-weight:bold; border-radius:10px; padding:2px 9px; margin-bottom:6px; }
+    .lv-status.ok { background:#e8f6ee; color:#1e7b46; border:1px solid #bfe3cc; }
+    .lv-status.mid { background:#fff3d6; color:#9a6200; border:1px solid #f3d38f; }
+    .lv-status.ng { background:#fde2e1; color:#c62828; border:1px solid #f5b5b2; }
+    .lv-cmp-wrap { overflow:auto; max-height:75vh; border:1px solid var(--c-border); border-radius:8px; }
+    .lv-cmp, .lv-rows { border-collapse:separate; border-spacing:0; font-size:13px; min-width:100%; }
+    .lv-cmp th, .lv-cmp td, .lv-rows th, .lv-rows td { border-bottom:1px solid #edf1f5; border-right:1px solid #edf1f5; padding:8px 10px; vertical-align:top; text-align:left; line-height:1.55; }
+    .lv-cmp td { min-width:220px; max-width:320px; }
+    .lv-cmp thead th, .lv-rows thead th { position:sticky; top:0; background:#1a5293; color:#fff; z-index:2; font-weight:bold; }
+    .lv-cmp .lv-sticky { position:sticky; left:0; background:#f4f8fc; color:var(--c-primary); font-weight:bold; white-space:nowrap; z-index:1; }
+    .lv-cmp thead .lv-sticky { z-index:3; background:#123d6e; color:#fff; }
+    .lv-cmp tbody tr:nth-child(even) td, .lv-rows tbody tr:nth-child(even) td { background:#fafcfe; }
+    .lv-rows tr.lv-group td { background:#e8f0fb !important; color:var(--c-primary); font-weight:800; font-size:14px; }
+    .lv-rows tr.lv-sec td { background:#fff8e6 !important; font-weight:bold; }
+    .lv-same { color:#9aa7b4; }
+    .lv-yes { color:#1e7b46; font-weight:bold; }
+    .lv-no { color:#b8c2cc; }
     /* ★古いページの目印(管理者のみ) */
     .stale-badge { flex-shrink:0; font-size:10px; font-weight:bold; padding:1px 6px; border-radius:10px; margin-left:6px; white-space:nowrap; }
     .stale-badge.l3 { background:#fde2e1; color:#c62828; border:1px solid #f5b5b2; }
@@ -2262,6 +2301,306 @@ const Prefetch = {
   },
 };
 
+// ★一覧・比較表の専用表示: 旧商説の「取り扱い一覧」「比較表」「早見表」を、表の形を見分けて見やすく表示する
+//   横型(左に項目名・横にプランが並ぶ) → プランごとのカード + 比較表(項目名・プラン名を固定)
+//   縦型(見出し行の下に1行1プラン)   → エリアごとにまとめた表
+//   どちらでもないもの → これまでどおりの表
+const ListView = {
+  LABEL_WORDS: ['商品名', 'プラン名', '媒体', '専用PF', '運行事業者', '商説', '価格', '料金', 'ポイント', '実際の写真', '手配手数料',
+    '商品画像', '撮影イメージ', '衣裳', '衣装', '試着', 'お仕度', 'AGT', '対象', 'ヘア', 'アルバム', '基本挙式', '期間', '備考', 'プラン',
+    '撮影', '納品', 'キャンセル', '取消', '特典', 'フォトツアー', 'サロン', '送迎', '向いている', '特徴', 'おすすめ', 'オススメ', '手配', 'ブーケ', 'OP'],
+  HEAD_WORDS: ['エリア', 'AGT', 'プラン名', '期間', '商説', '料金', '国', '都市', '番号', '備考', '取り扱い', '商品名', 'OP', '金額', '内容', '方面'],
+  isList(data) {
+    return /^\s*<div[^>]*>\s*<table class="meisai-table"/.test(String(data.notice || '')) &&
+      (data.cat === 'お役立ち情報' || /一覧|比較|早見/.test(String(data.title || '')));
+  },
+  // 表を、結合セルを広げた2次元の格子にする(結合部分は同じセルを指す)
+  grid(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const t = doc.querySelector('table');
+    if (!t) return null;
+    const g = [];
+    Array.from(t.rows).forEach((tr, r) => {
+      g[r] = g[r] || [];
+      let c = 0;
+      Array.from(tr.cells).forEach(td => {
+        while (g[r][c]) c++;
+        const rs = td.rowSpan || 1, cs = td.colSpan || 1;
+        const cell = { html: td.innerHTML.trim(), text: td.textContent.replace(/\s+/g, ' ').trim(), r, c, rs, cs };
+        for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) { g[r + i] = g[r + i] || []; g[r + i][c + j] = cell; }
+        c += cs;
+      });
+    });
+    const W = Math.max(0, ...g.map(r => r.length));
+    g.forEach(r => { for (let i = 0; i < W; i++) if (!r[i]) r[i] = null; });
+    return { g, W, H: g.length };
+  },
+  first: (s) => String(s || '').split(/\n|<br\s*\/{0,1}>|<\/p>/i)[0].replace(/<[^>]*>/g, '').trim(),
+  isLabel(text) {
+    const t = String(text || '').trim();
+    if (!t || t.length > 16) return false;
+    return ListView.LABEL_WORDS.some(w => t.includes(w));
+  },
+  // 項目名の列が無い横型(ヨーロッパの一覧など)は、中身から項目名を推測する
+  inferLabel(texts, used) {
+    const all = texts.join(' ');
+    const has = (re) => texts.filter(t => re.test(t)).length;
+    const n = texts.length;
+    const pick = (l) => { if (used.has(l) && l === 'ポイント') l = 'こんな方に'; used.add(l); return l; };
+    if (has(/AGTコード/) >= 2) return pick('運行事業者');
+    if (has(/消極的販売|販売不可|販売停止|^【?販促】?$|大販促/) >= 1 && texts.every(t => t.length <= 20)) return pick('ステータス');
+    if (has(/商説/) >= 2) return pick('商説');
+    if (has(/納品/) >= 2) return pick('データ納品');
+    if (has(/代金の|日前|取消|キャンセル/) >= 2) return pick('取消規定');
+    if (has(/持ち込み|持込/) >= 2) return pick('衣裳持込');
+    if (has(/プラン$|サロンプラン/) >= n * 0.6) return pick('プラン');
+    if (has(/1st ?CALL|HIS限定|方向け|方。|方はこちら|方！|オススメ|おすすめ/) >= Math.max(2, n * 0.4)) return pick('ポイント');
+    if (has(/^[①1][.．、]?/) >= Math.max(2, n * 0.5) && has(/②|2[.．、]/) >= 2) return pick('特徴');
+    if (has(/試着|衣裳|衣装/) >= 2) return pick('衣裳');
+    if (has(/AVA ?HP|CIAO|Ciao|HP/) >= 2) return pick('媒体');
+    if (has(/パンフ|チラシ/) >= 1 && has(/^なし$|パンフ|チラシ/) >= n * 0.5) return pick('専用PF');
+    if (has(/^①/) >= 2) return pick('特徴');
+    if (has(/1st ?CALL|HIS限定|方向け|方。|オススメ|おすすめ|こちら/) >= 2) return pick('ポイント');
+    if (has(/プラン$|サロンプラン/) >= n * 0.6) return pick('プラン');
+    if (/[都市島州]|市内|各地/.test(all) && has(/・|、|⏎/) >= 1) return pick('撮影エリア');
+    return '';
+  },
+  esc: (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+  mark(html, text) {
+    const t = String(text || '').trim();
+    if (/^[●〇○◎]$/.test(t)) return '<span class="lv-yes">●</span>';
+    if (/^[-ー－×✖]$/.test(t)) return '<span class="lv-no">－</span>';
+    return html;
+  },
+  render(data) {
+    let G;
+    try { G = ListView.grid(String(data.notice)); } catch (e) { return ''; }
+    if (!G || G.H < 2 || G.W < 2) return '';
+    const { g, W, H } = G;
+    const txt = (r, c) => (g[r] && g[r][c] ? g[r][c].text : '');
+    // 1) 横型(左端が項目名)
+    for (const lc of [0, 1]) {
+      if (lc >= W - 1) break;
+      let labelRows = 0, filled = 0;
+      for (let r = 0; r < H; r++) {
+        const c = g[r][lc];
+        if (!c || c.r !== r || c.c !== lc || !c.text) continue;
+        filled++;
+        if (ListView.isLabel(ListView.first(c.html))) labelRows++;
+      }
+      if (labelRows >= 3 && labelRows >= filled * 0.4 && W - lc >= 2) return ListView.renderCols(data, G, lc);
+    }
+    // 2) 縦型(見出し行がある)
+    for (let r = 0; r < Math.min(H, 8); r++) {
+      const own = Array.from(new Set(g[r].filter(Boolean)));
+      const hits = own.filter(c => c.text.length <= 12 && ListView.HEAD_WORDS.some(w => c.text.includes(w))).length;
+      if (own.length >= 3 && hits >= 2 && own.every(c => c.text.length <= 14)) return ListView.renderRows(data, G, r);
+    }
+    // 3) 項目名の列が無い横型
+    for (let r = 0; r < H; r++) if (g[r].filter(c => c && /AGTコード/.test(c.text)).length >= 2 && W >= 4) return ListView.renderCols(data, G, -1);
+    return '';
+  },
+  noteRow(g, r, W) {
+    const own = Array.from(new Set(g[r].filter(c => c && c.text)));
+    return own.length === 1 && (own[0].cs >= Math.ceil(W / 2) || own[0].text.length > 40 || W <= 3);
+  },
+  toolbar(id, withToggle) {
+    return `<div class="lv-toolbar">
+      <div class="lv-search"><i class="bi bi-search"></i><input type="text" placeholder="この一覧の中を絞り込む（例：パリ、LAV）" oninput="ListView.filter('${id}', this.value)"></div>
+      ${withToggle ? `<div class="lv-toggle"><button type="button" class="active" onclick="ListView.mode('${id}', 'cards', this)"><i class="bi bi-grid-3x2-gap"></i> カード</button><button type="button" onclick="ListView.mode('${id}', 'table', this)"><i class="bi bi-table"></i> 比較表</button></div>` : ''}
+      <span class="lv-count" id="${id}-count"></span></div>`;
+  },
+  renderCols(data, G, labelCol) {
+    const { g, W, H } = G;
+    const cols = []; for (let c = labelCol >= 0 ? labelCol + 1 : 0; c < W; c++) cols.push(c);
+    const LC = Math.max(labelCol, 0);
+    // 「商品名」「プラン名」の行が明示されていれば、それをプラン名の行にする
+    let explicitName = -1;
+    if (labelCol >= 0) for (let r = 0; r < H && explicitName < 0; r++) {
+      const c = g[r][LC];
+      if (c && c.c === LC && /^(商品名|プラン名)/.test(ListView.first(c.html))) explicitName = r;
+    }
+    const used = new Set();
+    const rows = [];      // { r, label }
+    const notesTop = [], notesBottom = [];
+    let nameRow = -1;
+    const noteCells = new Set();   // 注意書きとして上に出したセル(縦に結合していても、下の行では無視する)
+    for (let r = 0; r < H; r++) {
+      if (ListView.noteRow(g, r, W) && !Array.from(new Set(g[r].filter(c => c && c.text))).every(c => noteCells.has(c))) {
+        const own = Array.from(new Set(g[r].filter(c => c && c.text)))[0];
+        noteCells.add(own);
+        if (own.r === r && !(labelCol >= 0 && own.c === LC && ListView.isLabel(own.text))) (nameRow < 0 ? notesTop : notesBottom).push(own.html);
+        continue;
+      }
+      const vals = cols.map(c => g[r][c]).filter(c => c && c.text && !noteCells.has(c));
+      if (!vals.length) continue;
+      const lcell = labelCol >= 0 ? g[r][LC] : null;
+      let label = lcell && lcell.c === LC ? ListView.first(lcell.html) : '';
+      if (labelCol < 0) label = ListView.inferLabel(vals.map(c => c.text), used);
+      let isName;
+      if (explicitName >= 0) {
+        // 「商品名」が2行にまたがる場合は最後の行をプラン名、それより上はキャッチコピーとして扱う
+        const span = g[explicitName][LC];
+        const lastRow = span.r + span.rs - 1;
+        isName = r === lastRow;
+        if (r >= span.r && r < lastRow) { rows.push({ r, label: 'ポイント', cellRef: null }); continue; }
+      } else {
+        isName = (nameRow < 0 && labelCol >= 0 && !label && vals.length >= Math.min(2, cols.length)) ||
+          (nameRow < 0 && labelCol < 0 && vals.filter(c => /フォト|プラン|ウェディング|ウエディング|挙式/.test(c.text) && !/AGTコード/.test(c.text)).length >= cols.length * 0.6);
+      }
+      if (isName && nameRow < 0) { nameRow = r; continue; }
+      rows.push({ r, label: label || '', cellRef: lcell });
+    }
+    if (nameRow < 0) nameRow = rows.length ? rows.shift().r : 0;
+    // プラン名より上の行は、ポイント・手配手数料などの項目以外は注意書きとして上にまとめる
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const x = rows[i];
+      if (x.r < nameRow && !/ポイント|手配手数料|ターゲット|おすすめ|オススメ|ステータス|こんな方/.test(x.label)) {
+        const own = Array.from(new Set(g[x.r].filter(c => c && c.text && c.r === x.r)));
+        if (own.length) notesTop.unshift(own.map(c => c.html).join('　'));
+        rows.splice(i, 1);
+      }
+    }
+    const items = cols.map(c => {
+      const nc = g[nameRow][c];
+      const nameHtml = nc ? nc.html : '';
+      const seen = new Set(noteCells);
+      if (nc) seen.add(nc);   // プラン名のセル(下の行と結合していても)は項目に重ねて出さない
+      const fields = [];
+      let status = '', point = '';
+      rows.forEach(({ r, label }) => {
+        const cell = g[r][c];
+        if (!cell || !cell.text || seen.has(cell)) return;
+        seen.add(cell);
+        if (label === 'ステータス' || (/^[【※\s]*(消極的販売|販売不可|販売停止|大販促|販促)[】※\s]*$/.test(cell.text))) { status = cell.text; return; }
+        if (/ポイント|手配手数料/.test(label) && !point) { point = cell.html; return; }
+        const last = fields[fields.length - 1];
+        if (last && last.label === label && label) last.html += '<br>' + ListView.mark(cell.html, cell.text);
+        else fields.push({ label, html: ListView.mark(cell.html, cell.text) });
+      });
+      return { c, nameHtml, nameText: nc ? nc.text : '', status, point, fields };
+    }).filter(it => it.nameText || it.fields.length);
+    const id = 'lv' + Date.now();
+    const statusCls = (s) => /販売不可|販売停止/.test(s) ? 'ng' : /消極/.test(s) ? 'mid' : 'ok';
+    const cards = items.map(it => {
+      const lines = String(it.nameHtml).split(/<br\s*\/{0,1}>/i);
+      const q = (it.nameText + ' ' + it.fields.map(f => f.label + ' ' + f.html.replace(/<[^>]*>/g, ' ')).join(' ') + ' ' + it.status).toLowerCase();
+      return `<div class="lv-card" data-q="${ListView.esc(q)}">
+        ${it.status ? `<span class="lv-status ${statusCls(it.status)}">${ListView.esc(it.status.replace(/[【】※]/g, ''))}</span>` : ''}
+        <div class="lv-name">${lines[0] || '（名称なし）'}</div>${lines.length > 1 ? `<div class="lv-sub">${lines.slice(1).join('<br>')}</div>` : ''}
+        ${it.point ? `<div class="lv-point"><i class="bi bi-lightbulb-fill"></i> <span>${it.point}</span></div>` : ''}
+        <dl class="lv-fields">${it.fields.map(f => `${f.label ? `<dt>${ListView.esc(f.label)}</dt>` : '<dt class="lv-nolabel"></dt>'}<dd>${f.html}</dd>`).join('')}</dl></div>`;
+    }).join('');
+    // 比較表(項目名の列とプラン名の行を固定)
+    const groupsCmp = [];
+    rows.forEach(x => {
+      const last = groupsCmp[groupsCmp.length - 1];
+      if (last && x.label && last.label === x.label) last.rs.push(x.r);
+      else groupsCmp.push({ label: x.label, rs: [x.r] });
+    });
+    const headName = (it) => ListView.esc(ListView.first(it.nameHtml) || it.nameText || '');
+    const cmp = `<div class="lv-cmp-wrap"><table class="lv-cmp"><thead><tr><th class="lv-sticky">項目</th>${items.map(it => `<th>${headName(it)}${it.status ? `<div><span class="lv-status ${statusCls(it.status)}">${ListView.esc(it.status.replace(/[【】※]/g, ''))}</span></div>` : ''}</th>`).join('')}</tr></thead>
+      <tbody>${groupsCmp.map(({ rs, label }) => {
+        // 同じ項目名が続く行(縦に分かれた説明など)は1行にまとめる
+        const cells = items.map(it => {
+          const list = [];
+          rs.forEach(r => { const c = g[r][it.c]; if (c && c.text && !noteCells.has(c) && !list.includes(c)) list.push(c); });
+          return list;
+        });
+        if (!cells.some(l => l.length)) return '';
+        if (rs.length === 1 && cells.every(l => !l.length || l.every(c => c.r !== rs[0]))) return '';   // 上の行と結合している行は、上の行で表示済み
+        const q = cells.map(l => l.map(c => c.text).join(' ')).join(' ') + ' ' + label;
+        return `<tr data-q="${ListView.esc(q.toLowerCase())}"><th class="lv-sticky">${ListView.esc(label)}</th>${cells.map(l => `<td>${l.map(c => ListView.mark(c.html, c.text)).join('<br>')}</td>`).join('')}</tr>`;
+      }).join('')}</tbody></table></div>`;
+    return `<div class="lv" id="${id}">
+      ${notesTop.length ? `<div class="lv-notes">${notesTop.join('<hr>')}</div>` : ''}
+      ${ListView.toolbar(id, true)}
+      <div class="lv-cards">${cards}</div>
+      <div class="lv-table hidden">${cmp}</div>
+      ${notesBottom.length ? `<div class="lv-notes lv-notes-bottom">${notesBottom.join('<hr>')}</div>` : ''}
+    </div>`;
+  },
+  renderRows(data, G, h) {
+    const { g, W, H } = G;
+    // 見出しのセル(横に結合していれば1つの列)ごとに列をまとめる
+    const heads = [];
+    for (let c = 0; c < W; c++) {
+      const hc = g[h][c];
+      const last = heads[heads.length - 1];
+      if (last && ((hc && last.cell === hc) || !hc || !hc.text)) last.cols.push(c);
+      else heads.push({ cell: hc, cols: [c], label: hc ? hc.text : '' });
+    }
+    // 「番号」の列(連番・数式)は表示しない
+    if (heads.length > 2 && /^(番号|No\.?|#)$/i.test(heads[0].label)) heads.shift();
+    // まとめる列: 先頭2列のうち、同じ値(結合セル)が続く方。どちらも続かなければまとめない
+    const repeatScore = (hd) => {
+      const cells = []; for (let r = h + 1; r < H; r++) { const c = g[r][hd.cols[0]]; if (c && c.text) cells.push(c); }
+      const distinct = new Set(cells.map(c => c.text)).size;
+      return distinct ? cells.length / distinct : 0;
+    };
+    let gi = -1;
+    if (heads.length >= 2 && repeatScore(heads[0]) >= 1.5) gi = 0;
+    else if (heads.length >= 3 && repeatScore(heads[1]) >= 1.5) gi = 1;
+    if (gi > 0) { const x = heads.splice(gi, 1)[0]; heads.unshift(x); }
+    const grouped = gi >= 0;
+    const notesTop = [];
+    for (let r = 0; r < h; r++) { const own = Array.from(new Set(g[r].filter(c => c && c.text && c.r === r))); if (own.length) notesTop.push(own.map(c => c.html).join('　')); }
+    const groupCol = grouped ? heads[0] : { cols: [-1], label: '' };
+    const valueHeads = grouped ? heads.slice(1) : heads;
+    if (grouped && groupCol.cols.length > 1) valueHeads.unshift({ cols: groupCol.cols.slice(1), label: /エリア|方面/.test(groupCol.label) ? '都市' : '' });
+    const body = [];
+    let curGroup = null;
+    for (let r = h + 1; r < H; r++) {
+      const own = Array.from(new Set(g[r].filter(c => c && c.text)));
+      if (!own.length) continue;
+      if (own.length === 1 && own[0].cs >= Math.ceil(W / 2)) { if (own[0].r === r) body.push(`<tr class="lv-sec"><td colspan="${valueHeads.length}">${own[0].html}</td></tr>`); continue; }
+      const gc = grouped ? g[r][groupCol.cols[0]] : null;
+      const gText = gc ? gc.text : '';
+      if (gText && curGroup && gText === curGroup.text && gc !== curGroup) { /* 同じ名前が続く(結合されていない)場合も1つのグループにする */ }
+      else if (gText && gc !== curGroup) body.push(`<tr class="lv-group"><td colspan="${valueHeads.length}">${gc.html}</td></tr>`);
+      if (gc && gText) curGroup = gc;
+      const tds = valueHeads.map(hd => {
+        const cells = Array.from(new Set(hd.cols.map(c => g[r][c]).filter(c => c && c.text)));
+        return `<td>${cells.map(c => (c.r === r || c.rs === 1) ? ListView.mark(c.html, c.text) : `<span class="lv-same">${ListView.mark(c.html, c.text)}</span>`).join('<br>')}</td>`;
+      });
+      const q = own.map(c => c.text).join(' ') + ' ' + gText;
+      body.push(`<tr data-q="${ListView.esc(q.toLowerCase())}">${tds.join('')}</tr>`);
+    }
+    const id = 'lv' + Date.now();
+    return `<div class="lv" id="${id}">
+      ${notesTop.length ? `<div class="lv-notes">${notesTop.join('<br>')}</div>` : ''}
+      ${ListView.toolbar(id, false)}
+      <div class="lv-cmp-wrap"><table class="lv-rows"><thead><tr>${valueHeads.map(hd => `<th>${ListView.esc(hd.label)}</th>`).join('')}</tr></thead><tbody>${body.join('')}</tbody></table></div>
+      ${grouped ? `<div class="ls-meta" style="margin-top:6px;">${ListView.esc(groupCol.label || '')}ごとにまとめて表示しています</div>` : ''}
+    </div>`;
+  },
+  filter(id, q) {
+    const root = document.getElementById(id);
+    if (!root) return;
+    const terms = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0, total = 0;
+    root.querySelectorAll('.lv-card, tr[data-q]').forEach(el => {
+      const ok = terms.every(t => el.dataset.q.includes(t));
+      el.classList.toggle('hidden', !ok);
+      if (el.classList.contains('lv-card')) { total++; if (ok) shown++; }
+    });
+    // 縦型は、中身が全部隠れたグループ見出しも隠す
+    root.querySelectorAll('tr.lv-group').forEach(tr => {
+      let n = tr.nextElementSibling, any = false;
+      while (n && !n.classList.contains('lv-group')) { if (n.dataset.q && !n.classList.contains('hidden')) any = true; n = n.nextElementSibling; }
+      tr.classList.toggle('hidden', terms.length > 0 && !any);
+    });
+    const cnt = document.getElementById(id + '-count');
+    if (cnt) cnt.textContent = terms.length && total ? `${shown} / ${total}件` : '';
+  },
+  mode(id, m, btn) {
+    const root = document.getElementById(id);
+    root.querySelector('.lv-cards').classList.toggle('hidden', m !== 'cards');
+    root.querySelector('.lv-table').classList.toggle('hidden', m !== 'table');
+    btn.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+  },
+};
+
 // ★古いページの目印(管理者のみ): 終了表記・期限切れ・1年以上更新なし・古い年度の記載
 const Stale = {
   map: null,        // rowId -> { l: レベル, r: 理由[], d: 最終更新日 }
@@ -4321,7 +4660,10 @@ const CMS = {
     let paneFlowHtml = "";
     let paneQaHtml = "";
     
-    if (!isOtherFmt && data.notice && data.notice.trim() !== '<p><br></p>') {
+    const listViewHtml = !isOtherFmt && ListView.isList(data) ? ListView.render(data) : '';
+    if (listViewHtml) {
+      paneBasicHtml += listViewHtml;
+    } else if (!isOtherFmt && data.notice && data.notice.trim() !== '<p><br></p>') {
       const noticeTitle = isSimplified ? "その他お知らせ" : "お知らせ / 共通注意事項";
       // 修正1: data.notice を UI.formatVal でラップ
       paneBasicHtml += `<div class="sec-title sec-title-full" style="margin-top:0;">${noticeTitle}</div><div class="ql-editor" id="other-free-format" style="padding:0; font-size:15px; margin-bottom:25px;">${UI.formatVal(data.notice)}</div>`;
