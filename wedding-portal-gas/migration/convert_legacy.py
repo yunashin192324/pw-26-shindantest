@@ -652,7 +652,7 @@ def convert(path, fname):
 
     payload['cat'] = cat
     # Feel のプランは別フォルダ「○○（Feel）」に分ける。ただし沖縄は「沖縄」フォルダの中に入れる
-    payload['area'] = f'{area}（Feel）' if 'Feel' in book and area not in ('沖縄',) else area
+    payload['area'] = f'{area}（Feel）' if 'Feel' in book and area not in ('沖縄', 'ハワイ') else area
     payload['country'] = country_of(area, book, tab, full_title, all_text)
     payload['title'] = tab
     allowed = (PHOTO_FIELDS if cat == 'フォト' else WED_FIELDS) | {'x_agt_note'}

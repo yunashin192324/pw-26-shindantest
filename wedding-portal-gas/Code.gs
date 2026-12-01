@@ -358,7 +358,7 @@ function buildSearchText_(record) {
 // 検索用インデックス(全プランの本文を軽量化したテキスト)。サーバー側のキャッシュにだけ置き、ブラウザへは送らない。
 // 保存直後など複数人が同時に作り直さないよう、ロックを取ってから作る。
 function getSearchIndex_(isAdmin) {
-  const cacheKey = (isAdmin ? 'HEAVY_ADMIN_' : 'HEAVY_USER_') + getCacheVer_();
+  const cacheKey = (isAdmin ? 'HEAVY2_ADMIN_' : 'HEAVY2_USER_') + getCacheVer_();
   const cached = getLargeCache_(cacheKey);
   if (cached) return cached;
   // 保存処理(ScriptLock)を待たせないよう、別のロックを使う
@@ -372,6 +372,7 @@ function getSearchIndex_(isAdmin) {
     if (!sheet || sheet.getLastRow() < 2) return { status: "success", heavyData: {} };
     const data = sheet.getDataRange().getValues().slice(1);
     const heavyData = {};
+    const now = new Date();
     const filled = v => { const t = String(v || "").trim(); return (t && t !== '<p><br></p>') ? '1' : ''; };
 
     data.forEach((row, idx) => {
@@ -393,6 +394,10 @@ function getSearchIndex_(isAdmin) {
         p_bk: filled(record.p_bk),
         agt_code: String(record.agt_code || "").trim()
       };
+      if (isAdmin) {
+        const st = staleInfo_(record, row, now);
+        if (st) heavyData[idx + 2].stale = st;
+      }
     });
 
     const result = { status: "success", heavyData: heavyData };
@@ -441,7 +446,7 @@ function searchPlans(keyword) {
 function warmSearchIndex() {
   try {
     const isAdmin = checkAdmin_(Session.getActiveUser().getEmail().toLowerCase() || "unknown");
-    const key = (isAdmin ? 'HEAVY_ADMIN_' : 'HEAVY_USER_') + getCacheVer_();
+    const key = (isAdmin ? 'HEAVY2_ADMIN_' : 'HEAVY2_USER_') + getCacheVer_();
     if (CacheService.getScriptCache().get(key)) return { status: "success", warm: true };
     getSearchIndex_(isAdmin);
     return { status: "success", warm: false };
@@ -1192,21 +1197,51 @@ function mergeFolders(cat, from, to) {
 }
 
 // 一度だけ行う自動修正(スクリプトプロパティで実行済みを記録)
-//   FIX_FEEL_OKINAWA: 「ウェディング ＞ 沖縄（Feel）」の6件を「ウェディング ＞ 沖縄」へ移す
+//   FIX_FEEL_OKINAWA: 「ウェディング ＞ 沖縄（Feel）」を「沖縄」へ
+//   FIX_MERGE_CHURA : 「美らの教会」と「美らの教会_」を統合
+//   FIX_FEEL_HAWAII : 「ウェディング ＞ ハワイ（Feel）」を「ハワイ」へ(同名のプランがあれば「（Feel）」を付ける)
+const ONE_TIME_FIXES = ['FIX_FEEL_OKINAWA', 'FIX_MERGE_CHURA', 'FIX_FEEL_HAWAII'];
 function runOneTimeFixes_() {
+  let props, done;
   try {
-    const props = PropertiesService.getScriptProperties();
-    if (props.getProperty('FIX_FEEL_OKINAWA') === 'done') return;
-    const res = moveFolder_('ウェディング', '沖縄（Feel）', '沖縄');
-    if (res && res.status === 'success') props.setProperty('FIX_FEEL_OKINAWA', 'done');
-  } catch (e) { console.log('runOneTimeFixes_: ' + e.message); }
-  try {
-    const props = PropertiesService.getScriptProperties();
-    if (props.getProperty('FIX_MERGE_CHURA') !== 'done') {
-      fixMergeChura_();
-      props.setProperty('FIX_MERGE_CHURA', 'done');
-    }
-  } catch (e) { console.log('fixMergeChura_: ' + e.message); }
+    props = PropertiesService.getScriptProperties();
+    done = props.getProperties();   // 1回の読み込みで全部確認(読み込み速度への影響を最小に)
+  } catch (e) { return; }
+  if (ONE_TIME_FIXES.every(k => done[k] === 'done')) return;
+  const run = (key, fn) => {
+    if (done[key] === 'done') return;
+    try { fn(); props.setProperty(key, 'done'); } catch (e) { console.log(key + ': ' + e.message); }
+  };
+  run('FIX_FEEL_OKINAWA', () => moveFolder_('ウェディング', '沖縄（Feel）', '沖縄'));
+  run('FIX_MERGE_CHURA', () => fixMergeChura_());
+  run('FIX_FEEL_HAWAII', () => fixFeelHawaii_());
+}
+
+function fixFeelHawaii_() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
+  if (!sheet || sheet.getLastRow() < 2) return;
+  const before = sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues();
+  const feelRows = [], hawaiiTitles = new Set();
+  before.forEach((r, i) => {
+    if (String(r[3]).trim() !== 'ウェディング') return;
+    const a = String(r[0]).trim(), t = String(r[4]).trim();
+    if (a === 'ハワイ（Feel）') feelRows.push({ row: i + 2, title: t, book: String(r[9] || '').split(',')[0].trim() });
+    else if (a === 'ハワイ') hawaiiTitles.add(t);
+  });
+  moveFolder_('ウェディング', 'ハワイ（Feel）', 'ハワイ');
+  // 移した先に同じ名前のプランがあると見分けられないので「（Feel）」を付ける(旧シートとの紐付けは残す)
+  const lastCol = sheet.getLastColumn();
+  feelRows.filter(x => hawaiiTitles.has(x.title)).forEach(x => {
+    const rec = readPlanRow_(sheet, lastCol, x.row);
+    delete rec.status; delete rec.rowId;
+    const links = Array.isArray(rec.src) ? rec.src : [];
+    if (x.book && !links.some(l => l.b === x.book && l.t === x.title)) links.push({ b: x.book, t: x.title });
+    rec.src = links;
+    rec.title = x.title + '（Feel）';
+    rewriteRowRecord_(sheet, x.row, rec, { 4: rec.title });
+  });
+  SpreadsheetApp.flush();
+  bumpCache_();
 }
 
 // FIX_MERGE_CHURA: 「美らの教会」(2023年版)と「美らの教会_」(2025年版)を1件に統合する
@@ -1302,4 +1337,84 @@ function mergePlans_(keepId, dropId, merged, expect) {
     bumpCache_();
     return { status: "success", id: keep };
   } finally { lock.releaseLock(); }
+}
+
+
+// ==========================================
+// ★古いページの検出(管理者のみ)
+//   l: 3=終了・期限切れ / 2=1年以上更新なし・適用年度が過去 / 1=古い年度の記載  r: 理由  d: 最終更新日
+// ==========================================
+function excelSerialToDate_(n) { return new Date(Date.UTC(1899, 11, 30) + Number(n) * 86400000); }
+function fmtYmd_(d) { return d.getFullYear() + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + ('0' + d.getDate()).slice(-2); }
+
+function staleInfo_(rec, row, now) {
+  const reasons = [];
+  let level = 0;
+  const bump = (l, msg) => { if (reasons.indexOf(msg) === -1) reasons.push(msg); if (l > level) level = l; };
+  const title = String(rec.title || row[4] || '');
+  const tags = String(rec.tags || row[9] || '');
+  const plain = Object.keys(rec).filter(k => !SEARCH_SKIP_KEYS[k] && typeof rec[k] === 'string')
+    .map(k => rec[k]).join(' \n ').replace(/<[^>]*>?/gm, ' ').replace(/&nbsp;/g, ' ').replace(/https?:\/\/\S+/g, ' ');
+  const thisYear = now.getFullYear();
+
+  // 1) タイトル・タグの終了表記
+  const endWord = /受付終了|取り扱い終了|取扱終了|取扱い終了|販売終了|販売停止|取扱停止|取り扱いなし|取扱なし|取り扱い無し|新規ご案内中止|工事中|※\s*OLD|【OLD/i.exec(title + ' ' + tags);
+  if (endWord) bump(3, 'タイトルに「' + endWord[0].replace(/\s/g, '') + '」');
+
+  // 2) 「〇年〇月まで」などの期限が過ぎている
+  const toYear = (y) => { y = parseInt(y, 10); return y < 100 ? 2000 + y : y; };
+  const pats = [
+    /(20\d{2}|\d{2})\s*年\s*(\d{1,2})\s*[月\/]\s*(\d{1,2})?\s*日?[^。\n]{0,8}?(まで|迄|終了|末|締切)/g,
+    /(20\d{2})[\/.](\d{1,2})[\/.](\d{1,2})[^。\n]{0,8}?(まで|迄|終了|締切)/g,
+    /(\d{2})\.(\d{1,2})月?(末)?(まで|迄|終了)/g,
+  ];
+  const expired = [];
+  const scan = (txt, inTitle) => pats.forEach(re => {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(txt)) && expired.length < 3) {
+      const y = toYear(m[1]), mo = parseInt(m[2], 10);
+      if (!(mo >= 1 && mo <= 12) || y < 2015 || y > thisYear + 5) continue;
+      const day = m[3] && /^\d+$/.test(m[3]) ? parseInt(m[3], 10) : 0;
+      const end = day ? new Date(y, mo - 1, day, 23, 59) : new Date(y, mo, 0, 23, 59);   // 日がなければ月末
+      if (end < now) expired.push({ t: m[0].replace(/\s+/g, ''), inTitle: inTitle });
+    }
+  });
+  scan(title, true);
+  scan(plain, false);
+  expired.forEach(e => bump(e.inTitle ? 3 : 2, '期限切れの記載「' + e.t.slice(0, 24) + '」'));
+
+  // 3) 適用年度が過去
+  const sy = parseInt(rec.season_year || row[5], 10);
+  if (sy && sy < thisYear) bump(2, '適用年度が' + sy + '年');
+
+  // 4) 最終更新日(ポータルで保存した日 / 本文の「更新日」)
+  let last = null;
+  const ua = String(row[8] || '').trim();
+  if (ua) { const d = new Date(ua.replace(/\//g, '-').replace(' ', 'T')); if (!isNaN(d)) last = d; }
+  const upd = /更新日\s*[：:]?\s*(\d{5}(?:\.\d+)?|20\d{2}[\/.年-]\d{1,2}[\/.月-]\d{1,2})/.exec(plain);
+  if (upd) {
+    const v = upd[1];
+    const d = /^\d{5}/.test(v) ? excelSerialToDate_(parseFloat(v)) : new Date(v.replace(/[年月.]/g, '/').replace(/-/g, '/'));
+    if (!isNaN(d) && (!last || d > last)) last = d;
+  }
+  if (last && (now - last) > 365 * 86400000) bump(2, '最終更新から1年以上（' + fmtYmd_(last) + '）');
+
+  // 5) 2年以上前の年度・シーズンの記載(例: 2023下期)
+  const old = /(20\d{2})\s*年?\s*(上期|下期|年度|度)/g;
+  let m2;
+  while ((m2 = old.exec(title + ' ' + plain))) {
+    if (parseInt(m2[1], 10) <= thisYear - 2) { bump(1, '古い年度の記載「' + m2[0].replace(/\s+/g, '') + '」'); break; }
+  }
+
+  if (!level) return null;
+  return { l: level, r: reasons.slice(0, 4), d: last ? fmtYmd_(last) : '' };
+}
+
+function getStaleReport() {
+  if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  const heavy = getSearchIndex_(true).heavyData || {};
+  const out = {};
+  Object.keys(heavy).forEach(id => { if (heavy[id].stale) out[id] = heavy[id].stale; });
+  return { status: "success", stale: out, today: fmtYmd_(new Date()) };
 }

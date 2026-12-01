@@ -104,6 +104,13 @@
     .sec-title { font-size: 17px; font-weight: 800; margin: 40px 0 15px 0; color: #111; display: flex; align-items: center; gap: 8px; border-bottom: 2px solid #f0f4f8; padding-bottom: 8px; }
     .sec-title::before { content: "■"; color: var(--c-primary); font-size: 18px; }
     .sec-title-full { font-size: 19px; border-bottom: 2px solid var(--c-border); }
+    /* ★古いページの目印(管理者のみ) */
+    .stale-badge { flex-shrink:0; font-size:10px; font-weight:bold; padding:1px 6px; border-radius:10px; margin-left:6px; white-space:nowrap; }
+    .stale-badge.l3 { background:#fde2e1; color:#c62828; border:1px solid #f5b5b2; }
+    .stale-badge.l2 { background:#fff3d6; color:#9a6200; border:1px solid #f3d38f; }
+    .stale-banner { background:#fff8e6; border:1px solid #f3d38f; border-left:5px solid #e0a100; border-radius:6px; padding:12px 16px; margin-bottom:18px; font-size:13.5px; color:#5c4200; }
+    .stale-banner.l3 { background:#fdecea; border-color:#f5b5b2; border-left-color:#c62828; color:#7a1c1c; }
+    .stale-banner ul { margin:6px 0 8px 18px; padding:0; }
     /* ★その他(提携サービス)フォーマット */
     .o-summary { background:#f7fbff; border:1px solid #cfe2f7; border-radius:8px; padding:16px 20px; margin-bottom:22px; }
     .o-badge { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:bold; padding:5px 12px; border-radius:20px; margin-bottom:12px; }
@@ -416,6 +423,9 @@
     </button>
     <button class="btn-outline" style="width: 100%; justify-content: center; font-size: 12px; font-weight: bold; margin-top: 8px; background:#fff;" onclick="MergeTool.open()">
       <i class="bi bi-intersect"></i> フォルダ・重複の整理
+    </button>
+    <button class="btn-outline" style="width: 100%; justify-content: center; font-size: 12px; font-weight: bold; margin-top: 8px; background:#fff;" onclick="Stale.open()" id="stale-btn">
+      <i class="bi bi-hourglass-split"></i> 古いページチェック<span id="stale-count"></span>
     </button>
   </div>
 
@@ -945,7 +955,7 @@
     ['ハウステンボス', '長崎'], ['石垣', '八重山'], ['竹富', '八重山'], ['西表', '八重山'],
   ];
 
-  const FEEL_INTO_AREA = ['沖縄'];
+  const FEEL_INTO_AREA = ['沖縄', 'ハワイ'];
 
   function areaOf(book) {
     for (const [k, v] of BOOK_AREA) if (book.includes(k)) return v;
@@ -1766,7 +1776,7 @@
     }
 
     payload.cat = cat;
-    // Feel のプランは別フォルダ「○○（Feel）」に分ける。ただし沖縄は「沖縄」フォルダの中に入れる
+    // Feel のプランは「沖縄」「ハワイ」フォルダの中に入れる(それ以外のエリアは「○○（Feel）」)
     payload.area = book.includes('Feel') && !FEEL_INTO_AREA.includes(area) ? `${area}（Feel）` : area;
     payload.country = countryOf(area, book, tab, fullTitle, allText);
     payload.title = tab;
@@ -2251,6 +2261,97 @@ const Prefetch = {
   },
 };
 
+// ★古いページの目印(管理者のみ): 終了表記・期限切れ・1年以上更新なし・古い年度の記載
+const Stale = {
+  map: null,        // rowId -> { l: レベル, r: 理由[], d: 最終更新日 }
+  LV: { 3: ['l3', '終了・期限切れ'], 2: ['l2', '要確認'], 1: ['l2', '古い年度の記載'] },
+  async load() {
+    if (!State.isAdmin) return;
+    try {
+      const res = await API.getStaleReport();
+      if (!res || res.status !== 'success') return;
+      Stale.map = res.stale || {};
+      Stale.decorate();
+      const n = Object.values(Stale.map).filter(x => x.l >= 2).length;
+      const c = document.getElementById('stale-count');
+      if (c) c.textContent = n ? `（${n}件）` : '';
+      if (State.currentPlan) Stale.banner(State.currentPlan);
+    } catch (e) { /* 失敗しても画面には影響させない */ }
+  },
+  get(id) { return Stale.map && Stale.map[id]; },
+  // サイドバーのプラン名に「古」「終了」の印を付ける(レベル2以上)
+  decorate() {
+    if (!Stale.map) return;
+    document.querySelectorAll('#tree .p-link').forEach(el => {
+      const old = el.querySelector('.stale-badge');
+      if (old) old.remove();
+      const st = Stale.get(el.dataset.payload);
+      if (!st || st.l < 2) return;
+      const b = document.createElement('span');
+      b.className = 'stale-badge ' + (st.l >= 3 ? 'l3' : 'l2');
+      b.textContent = st.l >= 3 ? '終了?' : '古い?';
+      b.title = st.r.join('\n');
+      (el.querySelector('.p-link-badges') || el).appendChild(b);
+    });
+  },
+  // プラン画面の上に理由を表示
+  banner(data) {
+    const area = document.getElementById('d-notice-area');
+    if (!area) return;
+    const st = State.isAdmin && data && Stale.get(data.rowId);
+    if (!st) { area.classList.add('hidden'); area.innerHTML = ''; area.removeAttribute('style'); return; }
+    area.removeAttribute('style');
+    area.className = 'stale-banner ' + (st.l >= 3 ? 'l3' : '');
+    area.innerHTML = `<b><i class="bi bi-hourglass-split"></i> 古い情報のままの可能性があります（管理者にだけ表示）</b>
+      <ul>${st.r.map(x => `<li>${escH(x)}</li>`).join('')}</ul>
+      ${st.d ? `<div>最終更新: ${escH(st.d)}</div>` : ''}
+      <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn-primary btn-sm" data-action="edit"><i class="bi bi-pencil-square"></i> 更新する</button>
+        <button class="btn-danger btn-sm" data-action="delete"><i class="bi bi-trash"></i> 削除する</button></div>`;
+  },
+  open() {
+    if (!State.isAdmin) return;
+    const render = () => {
+      const ids = Object.keys(Stale.map || {});
+      const plan = (id) => State.allPlans.find(p => String(p.id) === String(id));
+      const groups = [[3, '終了・期限切れ', '#c62828', 'タイトルに「受付終了」「取り扱い終了」などがある、または期限の日付が過ぎています。削除か更新をしてください。'],
+        [2, '要確認（1年以上更新なし・期限切れの記載・過去の年度）', '#9a6200', '本文の一部が古い可能性があります。'],
+        [1, '古い年度の記載がある', '#6c757d', '2年以上前の「上期・下期・年度」が本文に書かれています。']];
+      let h = `<div style="font-size:13px; color:#333; margin-bottom:6px;">ページ内の日付・「受付終了」などの表記・最終更新日から、自動で古そうなページを探しています（${ids.length}件）。消すか更新すると、この一覧から消えます。</div>`;
+      groups.forEach(([l, label, color, note]) => {
+        const list = ids.filter(id => Stale.map[id].l === l && plan(id));
+        h += `<div class="ls-sec" style="color:${color};">${label}（${list.length}件）</div><div class="ls-meta" style="margin-bottom:6px;">${note}</div>`;
+        h += list.map(id => {
+          const p = plan(id), st = Stale.map[id];
+          return `<div class="ls-row" style="align-items:center; flex-wrap:wrap;">
+            <div style="flex:1; min-width:240px;"><div style="font-weight:bold;">${escH(p.title)}</div>
+              <div class="ls-meta">${escH(p.pathStr)}${st.d ? ' ／ 最終更新 ' + escH(st.d) : ''}</div>
+              <div>${st.r.map(x => `<span class="ls-chg">${escH(x)}</span>`).join('')}</div></div>
+            <button class="btn-outline btn-sm" onclick="MergeTool.close(); Controller.loadDetail(${p.id})">開く</button>
+            <button class="btn-danger btn-sm" onclick="Stale.remove(${p.id}, this)">削除</button></div>`;
+        }).join('');
+      });
+      MergeTool.shell('<i class="bi bi-hourglass-split"></i> 古いページチェック', h);
+    };
+    if (Stale.map) render();
+    else { MergeTool.shell('<i class="bi bi-hourglass-split"></i> 古いページチェック', '<div style="padding:20px;">調べています…</div>'); Stale.load().then(render); }
+  },
+  async remove(id, btn) {
+    const p = State.allPlans.find(x => x.id === id);
+    if (!confirm(`「${p ? p.title : id}」を削除します（内容はバックアップシートに残ります）。よろしいですか？`)) return;
+    btn.disabled = true;
+    try {
+      const res = await API.deleteData(id);
+      if (res && res.status === 'success') {
+        delete Stale.map[id];
+        btn.closest('.ls-row').remove();
+        UI.showToast('削除しました（「閉じる」で一覧に反映されます）');
+        Stale.dirty = true;
+      } else throw new Error((res && res.message) || '削除できませんでした');
+    } catch (e) { UI.showToast(e.message, 'error'); btn.disabled = false; }
+  },
+};
+
 // ★フォルダ・重複の整理(管理者): 重なったフォルダの統合 と プランの統合(いいとこ取り)
 const MergeTool = {
   norm: (s) => String(s || '').normalize('NFKC').replace(/[（(][^）)]*[）)]/g, '').replace(/[\s　・_\-－]/g, '').replace(/島$/, '').toLowerCase(),
@@ -2260,7 +2361,10 @@ const MergeTool = {
     if (!m) { m = document.createElement('div'); m.id = 'merge-modal'; m.className = 'linter-modal hidden'; document.body.appendChild(m); }
     return m;
   },
-  close() { const m = document.getElementById('merge-modal'); if (m) m.classList.add('hidden'); },
+  close() {
+    const m = document.getElementById('merge-modal'); if (m) m.classList.add('hidden');
+    if (Stale.dirty) { Stale.dirty = false; Controller.init(); }
+  },
   shell(title, body) {
     const m = MergeTool.modal();
     m.innerHTML = `<div class="linter-modal-content" style="max-width:980px;">
@@ -2960,6 +3064,11 @@ const LegacySync = {
         if (merged) return { i, res, match: merged, status: 'merged', changed: [], checked: false };
       }
       if (match) used.add(match.rowId);
+      // 統合・名前の付け分けで変えたタイトルは、旧シートの名前に戻さない
+      if (match && match.title !== p.title && (match.links || []).some(l => l.b === book && l.t === p.title)) {
+        p.title = match.title;
+        Object.assign(fp, LegacyConverter.fieldFingerprints(p));
+      }
       let status = 'new', changed = [];
       if (match) {
         const keys = new Set([...Object.keys(fp), ...Object.keys(match.fp || {})]);
@@ -3732,6 +3841,7 @@ const CMS = {
       return frag;
     };
     root.appendChild(build(struct, 0, []));
+    Stale.decorate();
   },
 
   // サイドバーのツリーを管理者がドラッグで並べ替える(同じ階層の中だけ)。並び順はサーバーに保存し全員に反映
@@ -4130,6 +4240,7 @@ const CMS = {
 
   // ★修正1: renderDetail内のnotice表示部分を ${UI.formatVal(data.notice)} に変更
   renderDetail: (data) => {
+    Stale.banner(data);
     FavRecent.addRecent(data);
     FavRecent.updateFavBtn(data.rowId);
     Compare.updateBtn(data.rowId); 
@@ -5021,6 +5132,8 @@ const Controller = {
       Prefetch.bind(document.getElementById('search-results-container'));
       Prefetch.bind(document.getElementById('app-sidebar'));
       Background.idle(() => API.warmSearchIndex().catch(() => {}), 1500);
+      Stale.map = null;
+      if (State.isAdmin) Background.idle(() => Stale.load(), 2000);
       Background.idle(() => Prefetch.request(FavRecent.favs.concat(FavRecent.recents).map(p => p.id).slice(0, 10)), 2500);
 
     } catch (e) { 
