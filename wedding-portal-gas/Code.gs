@@ -1200,6 +1200,34 @@ function runOneTimeFixes_() {
     const res = moveFolder_('ウェディング', '沖縄（Feel）', '沖縄');
     if (res && res.status === 'success') props.setProperty('FIX_FEEL_OKINAWA', 'done');
   } catch (e) { console.log('runOneTimeFixes_: ' + e.message); }
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty('FIX_MERGE_CHURA') !== 'done') {
+      fixMergeChura_();
+      props.setProperty('FIX_MERGE_CHURA', 'done');
+    }
+  } catch (e) { console.log('fixMergeChura_: ' + e.message); }
+}
+
+// FIX_MERGE_CHURA: 「美らの教会」(2023年版)と「美らの教会_」(2025年版)を1件に統合する
+//   新しい版(美らの教会_)の内容を優先し、空欄だけ古い版で埋める。保存先は「美らの教会」の行、タイトルも「美らの教会」
+function fixMergeChura_() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
+  if (!sheet || sheet.getLastRow() < 2) return;
+  const meta = sheet.getRange(2, 1, sheet.getLastRow() - 1, 5).getValues();
+  const find = (t) => meta.map((r, i) => ({ r, row: i + 2 })).filter(x => String(x.r[3]).trim() === 'ウェディング' && String(x.r[4]).trim() === t);
+  const olds = find('美らの教会'), news = find('美らの教会_');
+  if (olds.length !== 1 || news.length !== 1) return;   // 既に統合済み・見つからない場合は何もしない
+  const lastCol = sheet.getLastColumn();
+  const A = readPlanRow_(sheet, lastCol, olds[0].row), B = readPlanRow_(sheet, lastCol, news[0].row);
+  const empty = (v) => v === undefined || v === null || String(v).trim() === '' || v === '[]' || v === '<p><br></p>';
+  const merged = Object.assign({}, A);
+  Object.keys(B).forEach(k => { if (!empty(B[k])) merged[k] = B[k]; });
+  merged.title = '美らの教会';
+  merged.area = A.area || B.area;
+  const tags = String(A.tags || '').split(',').concat(String(B.tags || '').split(',')).map(t => t.trim()).filter(Boolean);
+  merged.tags = tags.filter((t, i) => tags.indexOf(t) === i).join(', ');
+  return mergePlans_(olds[0].row, news[0].row, merged, { keepTitle: '美らの教会', dropTitle: '美らの教会_' });
 }
 
 function moveFolder_(cat, from, to) {
@@ -1235,6 +1263,10 @@ function moveFolder_(cat, from, to) {
 /** プランの統合: merged の内容を keepId の行に保存し、dropId の行を削除する(両方バックアップ) */
 function mergePlans(keepId, dropId, merged, expect) {
   if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  return mergePlans_(keepId, dropId, merged, expect);
+}
+
+function mergePlans_(keepId, dropId, merged, expect) {
   const keep = parseInt(keepId, 10), drop = parseInt(dropId, 10);
   if (isNaN(keep) || isNaN(drop) || keep < 2 || drop < 2 || keep === drop) return { status: "error", message: "統合するプランが正しくありません" };
   const lock = LockService.getScriptLock();
