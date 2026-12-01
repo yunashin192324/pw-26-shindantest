@@ -104,6 +104,18 @@
     .sec-title { font-size: 17px; font-weight: 800; margin: 40px 0 15px 0; color: #111; display: flex; align-items: center; gap: 8px; border-bottom: 2px solid #f0f4f8; padding-bottom: 8px; }
     .sec-title::before { content: "■"; color: var(--c-primary); font-size: 18px; }
     .sec-title-full { font-size: 19px; border-bottom: 2px solid var(--c-border); }
+    /* ★店舗区分ごとの手配方法 */
+    .sv-bar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; background:#f4f8fc; border:1px solid #cfe2f7; border-radius:8px; padding:8px 12px; margin-bottom:14px; font-size:13px; font-weight:bold; color:var(--c-primary); }
+    .sv-bar button { border:1px solid #b3d4fc; background:#fff; color:var(--c-primary); border-radius:16px; padding:4px 14px; font-size:13px; font-weight:bold; cursor:pointer; }
+    .sv-bar button.active { background:var(--c-primary); color:#fff; border-color:var(--c-primary); }
+    .sv-hint { font-size:11.5px; color:var(--c-sub); font-weight:normal; flex-basis:100%; }
+    .sv-tag { display:inline-block; font-size:11px; font-weight:bold; border-radius:10px; padding:1px 8px; margin-right:6px; vertical-align:1px; }
+    .sv-tag.sv-common { background:#eef1f4; color:#555; }
+    .sv-tag.sv-ava { background:#e6f0fb; color:#1a5fb4; }
+    .sv-tag.sv-gen { background:#e8f6ee; color:#1e7b46; }
+    .sv-blk[data-st="ava"] { border-left:3px solid #8db8ea; padding-left:10px; }
+    .sv-blk[data-st="general"] { border-left:3px solid #9fd5b4; padding-left:10px; }
+    .sv-on[data-sv="ava"] .sv-blk[data-st="general"], .sv-on[data-sv="general"] .sv-blk[data-st="ava"] { display:none; }
     /* ★一覧・比較表の専用表示 */
     .lv-notes { background:#fffbea; border:1px solid #f3e2a6; border-radius:8px; padding:12px 16px; font-size:13.5px; line-height:1.7; margin-bottom:14px; white-space:pre-wrap; }
     .lv-notes hr { border:none; border-top:1px dashed #e6d29c; margin:8px 0; }
@@ -2301,6 +2313,120 @@ const Prefetch = {
   },
 };
 
+// ★同じプランの期・版違い(「アウラニ 2026上期」「NAO（ニューカレドニア）５月以降」「○○(2023年6月挙式まで）」など)を1つにまとめる
+const Versions = {
+  parse(title) {
+    let t = String(title || '').replace(/（コピー）|\(コピー\)/g, '').trim();
+    const z = (s) => String(s).replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xFEE0));
+    const now = new Date(), thisYear = now.getFullYear();
+    let label = '', key = 5, ended = false, future = false, m;
+    if ((m = /\s*(20\d\d)\s*年?\s*(上期|下期|通期)?\s*$/.exec(t)) && m.index > 0) {
+      const y = +m[1];
+      label = y + (m[2] || '年'); key = y * 10 + ({ 上期: 1, 下期: 2, 通期: 3 }[m[2]] || 0);
+      future = y > thisYear; ended = y < thisYear - 1;
+      t = t.slice(0, m.index).trim();
+    } else if ((m = /^(20\d\d|\d\d)年\s*/.exec(t))) {
+      const y = m[1].length === 2 ? 2000 + +m[1] : +m[1];
+      label = y + '年'; key = y * 10; future = y > thisYear; ended = y < thisYear - 1;
+      t = t.slice(m[0].length).trim();
+    } else if ((m = /\s*[（(]([^（）()]*(?:まで|以降|～|~)[^（）()]*)[）)]\s*$/.exec(t)) || (m = /\s*([0-9０-９]{1,2}月以降)\s*$/.exec(t))) {
+      label = m[1].trim();
+      t = t.slice(0, m.index).trim();
+      const L = z(label);
+      const d = /(20\d\d|\d\d)?\s*[年.\/]?\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*日)?/.exec(L);
+      if (/まで/.test(L)) {
+        key = 2;
+        if (d && d[1]) {
+          const y = d[1].length === 2 ? 2000 + +d[1] : +d[1];
+          const end = d[3] ? new Date(y, +d[2] - 1, +d[3], 23, 59) : new Date(y, +d[2], 0, 23, 59);
+          ended = end < now;
+        }
+      } else key = 8;
+    }
+    return { base: t || String(title || ''), label, key, ended, future };
+  },
+  // 並び順: 新しい版が先(期のある古いデータは今までどおり年度・期で並べる)
+  sort(list) {
+    const order = { "通期": 3, "下期": 2, "上期": 1, "": 0 };
+    return list.sort((a, b) => {
+      if ((a.sy || b.sy) && a.sy !== b.sy) return Number(b.sy || 0) - Number(a.sy || 0);
+      if ((a.st || b.st) && a.st !== b.st) return (order[b.st] || 0) - (order[a.st] || 0);
+      return Versions.parse(b.title).key - Versions.parse(a.title).key;
+    });
+  },
+  // ツリーをクリックした時に開く版: 来期の版より、今の版を優先
+  current(list) {
+    return list.find(p => !Versions.parse(p.title).future && !Versions.parse(p.title).ended) || list.find(p => !Versions.parse(p.title).future) || list[0];
+  },
+  label(p, i) {
+    const y = p.sy ? p.sy + '年 ' : '';
+    const base = (y + (p.st || '')).trim();
+    if (base) return base;
+    const v = Versions.parse(p.title);
+    if (!v.label) return i === undefined ? '通常版' : (i === 0 ? '通常版' : '版' + (i + 1));
+    return v.label + (v.ended ? '（終了）' : v.future ? '（来期）' : '');
+  },
+};
+
+// ★店舗区分ごとの手配方法(「▼ AVA・一般店共通 ／ …」「▼ 東日本AVA店舗（2024/6/1～） ／ …」など)を切り替えて表示する
+//   AVA店舗: 一般店だけの手順を隠す / 一般店: AVA店舗だけの手順を隠す(共通の手順はどちらでも表示)
+const StoreView = {
+  KEY: 'portal_store_view',
+  classify(text) {
+    const t = String(text || '').replace(/\s/g, '');
+    const ava = /AVA/i.test(t), gen = /一般店/.test(t);
+    if (ava && gen) return 'common';
+    if (ava) return 'ava';
+    if (gen) return 'general';
+    return '';
+  },
+  TAG: { common: ['sv-common', '共通'], ava: ['sv-ava', 'AVA店舗'], general: ['sv-gen', '一般店'] },
+  apply(root) {
+    if (!root) return;
+    const found = { ava: 0, general: 0 };
+    root.querySelectorAll('.rich-text-val, .block-value, .ql-editor').forEach(box => {
+      if (box.closest('.sv-blk') && box.closest('.sv-blk') !== box) return;
+      let cur = null;
+      Array.from(box.children).forEach(el => {
+        const isHead = (el.tagName === 'P' && el.firstElementChild && el.firstElementChild.tagName === 'STRONG' && /^▼/.test(el.textContent.trim())) ||
+          /^H[1-4]$/.test(el.tagName);
+        if (isHead) {
+          const st = StoreView.classify(el.textContent);
+          if (!st) { cur = null; return; }
+          cur = document.createElement('div');
+          cur.className = 'sv-blk';
+          cur.dataset.st = st;
+          box.insertBefore(cur, el);
+          cur.appendChild(el);
+          const [cls, name] = StoreView.TAG[st];
+          el.insertAdjacentHTML('afterbegin', `<span class="sv-tag ${cls}">${name}</span>`);
+          if (st === 'ava') found.ava++;
+          if (st === 'general') found.general++;
+          return;
+        }
+        if (cur) cur.appendChild(el);
+      });
+    });
+    if (!found.ava && !found.general) return;
+    let saved = 'all';
+    try { saved = localStorage.getItem(StoreView.KEY) || 'all'; } catch (e) {}
+    const bar = document.createElement('div');
+    bar.className = 'sv-bar';
+    bar.innerHTML = `<span><i class="bi bi-shop"></i> 手配方法の表示：</span>
+      ${[['all', 'すべて'], ['ava', 'AVA店舗'], ['general', '一般店']].map(([v, l]) => `<button type="button" data-v="${v}">${l}</button>`).join('')}
+      <span class="sv-hint">店舗によって手順が違うページです。自分の店舗を選ぶと、関係ない手順が隠れます（共通の手順は常に表示）</span>`;
+    bar.querySelectorAll('button').forEach(b => b.onclick = () => StoreView.set(root, b.dataset.v));
+    root.insertBefore(bar, root.firstChild);
+    StoreView.set(root, saved);
+  },
+  set(root, v) {
+    root.dataset.sv = v;
+    root.classList.add('sv-on');
+    root.querySelectorAll('.sv-bar button').forEach(b => b.classList.toggle('active', b.dataset.v === v));
+    try { localStorage.setItem(StoreView.KEY, v); } catch (e) {}
+  },
+};
+
 // ★一覧・比較表の専用表示: 旧商説の「取り扱い一覧」「比較表」「早見表」を、表の形を見分けて見やすく表示する
 //   横型(左に項目名・横にプランが並ぶ) → プランごとのカード + 比較表(項目名・プラン名を固定)
 //   縦型(見出し行の下に1行1プラン)   → エリアごとにまとめた表
@@ -4127,20 +4253,18 @@ const CMS = {
         if (Array.isArray(obj[k])) {
           const grouped = {};
           obj[k].forEach(p => {
-            let base = p.title.replace(/（コピー）/g, '').replace(/(コピー)/g, '').trim();
+            let base = Versions.parse(p.title).base;
             if(!grouped[base]) grouped[base] = [];
             grouped[base].push(p);
           });
 
           const planParentKey = JSON.stringify(path.concat(k));
-          UI.orderTreeKeys(Object.keys(grouped), planParentKey, (a, b) => (a < b ? -1 : a > b ? 1 : 0)).forEach(baseTitle => {
-             const plans = grouped[baseTitle];
-             plans.sort((a, b) => {
-               if (a.sy !== b.sy) return Number(b.sy || 0) - Number(a.sy || 0); 
-               const order = {"通期":3, "下期":2, "上期":1, "":0};
-               return (order[b.st] || 0) - (order[a.st] || 0);
-             });
-             const defaultPlan = plans[0];
+          UI.orderTreeKeys(Object.keys(grouped), planParentKey, (a, b) => (a < b ? -1 : a > b ? 1 : 0)).forEach(groupKey => {
+             let baseTitle = groupKey;
+             const plans = Versions.sort(grouped[groupKey]);
+             const defaultPlan = Versions.current(plans);
+             // 版が1つだけなら、タイトルは省略せずそのまま出す
+             if (plans.length === 1) baseTitle = plans[0].title.replace(/（コピー）|\(コピー\)/g, '').trim();
 
              const d = document.createElement('div');
              d.className = 'p-link'; 
@@ -4148,7 +4272,7 @@ const CMS = {
              
              let badge = "";
              if (plans.length > 1) {
-               badge = `<span style="background:#f0f8ff; color:var(--c-primary); font-size:10px; padding:2px 6px; border-radius:10px; margin-left:6px; border:1px solid #b3d4fc; white-space:nowrap;">他あり</span>`;
+               badge = `<span style="background:#f0f8ff; color:var(--c-primary); font-size:10px; padding:2px 6px; border-radius:10px; margin-left:6px; border:1px solid #b3d4fc; white-space:nowrap;">全${plans.length}版</span>`;
              } else if (defaultPlan.sy || defaultPlan.st) {
                const shortY = defaultPlan.sy ? String(defaultPlan.sy).slice(-2) : "";
                badge = `<span style="background:#e0ecf8; color:var(--c-primary); font-size:10px; padding:2px 6px; border-radius:10px; margin-left:6px; font-weight:bold; border:1px solid #b3d4fc; white-space:nowrap;">${shortY}${defaultPlan.st}</span>`;
@@ -4166,7 +4290,7 @@ const CMS = {
              d.innerHTML = `<i class="bi bi-file-earmark-text p-link-icon"></i> <span class="p-link-text" title="${baseTitle}">${baseTitle}</span><div class="p-link-badges">${badge}${newBadge}</div>`;
              d.dataset.action = "viewPlanSearch";
              d.dataset.payload = defaultPlan.id;
-             d.dataset.treeName = baseTitle;
+             d.dataset.treeName = groupKey;
              d.dataset.treeParent = planParentKey;
              if (State.isAdmin) d.draggable = true;
              group.appendChild(d);
@@ -4625,21 +4749,14 @@ const CMS = {
     if (currentInAll) {
        relatedPlans = State.allPlans.filter(p => p.pathStr === currentInAll.pathStr && p.baseTitle === currentInAll.baseTitle);
     }
-    relatedPlans.sort((a, b) => {
-       if (a.sy !== b.sy) return Number(b.sy || 0) - Number(a.sy || 0); 
-       const order = {"通期":3, "下期":2, "上期":1, "":0};
-       return (order[b.st] || 0) - (order[a.st] || 0);
-    });
+    Versions.sort(relatedPlans);
 
     let tabsHtml = "";
     if (relatedPlans.length > 1) {
        tabsHtml += `<div style="display:flex; gap:10px; margin-bottom: 20px; padding-bottom: 15px; border-bottom: 1px solid #e1e8f0; overflow-x:auto;">`;
-       relatedPlans.forEach(p => {
+       relatedPlans.forEach((p, i) => {
            const isActive = (p.id === data.rowId);
-           const y = p.sy ? p.sy + '年 ' : '';
-           const t = p.st ? p.st : '';
-           let label = (y + t).trim();
-           if (!label) label = 'シーズン未設定'; 
+           let label = Versions.label(p, i);
            if (isActive) {
                tabsHtml += `<div class="season-tab active"><i class="bi bi-calendar-check"></i> ${label}</div>`;
            } else {
@@ -4886,6 +5003,8 @@ const CMS = {
     let tabsHtmlRender = `    <div class="smart-tabs" style="margin-bottom:20px;">       <div class="smart-tab active" onclick="UI.switchViewTab('pane-basic', this)"><i class="bi bi-info-square"></i> ${basicTabLabel}</div>       ${showTabs ?`<div class="smart-tab" onclick="UI.switchViewTab('pane-flow', this)"><i class="bi bi-journal-text"></i> ${flowTabLabel}</div>`: ''}       ${showTabs ?`<div class="smart-tab" onclick="UI.switchViewTab('pane-qa', this)"><i class="bi ${qaTabIcon}"></i> ${qaTabLabel}</div>`: ''}     </div>    `;
 
     document.getElementById('d-content').innerHTML = `      ${tabsHtmlRender}       <div id="pane-basic" class="smart-pane active">${paneBasicHtml}</div>       ${showTabs ?`<div id="pane-flow" class="smart-pane">${paneFlowHtml || '<p style="color:#888;">登録されていません。</p>'}</div>`: ''}       ${showTabs ?`<div id="pane-qa" class="smart-pane">${paneQaHtml || '<p style="color:#888;">登録されていません。</p>'}</div>`: ''}    `;
+
+    StoreView.apply(document.getElementById('d-content'));
 
     const freeFmt = document.getElementById('other-free-format');
     if (freeFmt) {
@@ -5305,7 +5424,7 @@ const Controller = {
             plans.push({
               id: p.id,
               title: p.title,
-              baseTitle: p.title.replace(/（コピー）/g, '').replace(/(コピー)/g, '').trim(),
+              baseTitle: Versions.parse(p.title).base,
               cat: p.cat,
               sy: p.sy,
               st: p.st,
