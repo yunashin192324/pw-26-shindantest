@@ -176,6 +176,7 @@ function updatePresence() {
 }
 
 function getInitialDataLight() {
+  runOneTimeFixes_();
   try {
     const userEmail = Session.getActiveUser().getEmail().toLowerCase() || "unknown";
     const isAdmin = checkAdmin_(userEmail);
@@ -1187,6 +1188,21 @@ function rewriteRowRecord_(sheet, rowNum, rec, metaOverride) {
 /** フォルダ(エリア/サブカテゴリ)の統合: cat のうち area=from の行を area=to に移す。cat='*' なら全カテゴリ */
 function mergeFolders(cat, from, to) {
   if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  return moveFolder_(cat, from, to);
+}
+
+// 一度だけ行う自動修正(スクリプトプロパティで実行済みを記録)
+//   FIX_FEEL_OKINAWA: 「ウェディング ＞ 沖縄（Feel）」の6件を「ウェディング ＞ 沖縄」へ移す
+function runOneTimeFixes_() {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty('FIX_FEEL_OKINAWA') === 'done') return;
+    const res = moveFolder_('ウェディング', '沖縄（Feel）', '沖縄');
+    if (res && res.status === 'success') props.setProperty('FIX_FEEL_OKINAWA', 'done');
+  } catch (e) { console.log('runOneTimeFixes_: ' + e.message); }
+}
+
+function moveFolder_(cat, from, to) {
   cat = String(cat || '').trim(); from = String(from || '').trim(); to = String(to || '').trim();
   if (!cat || !from || !to || from === to) return { status: "error", message: "統合元と統合先を指定してください" };
   const lock = LockService.getScriptLock();
