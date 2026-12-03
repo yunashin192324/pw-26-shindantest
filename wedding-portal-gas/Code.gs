@@ -136,7 +136,14 @@ function backupData_(action, targetRow, dataArray) {
     }
     const user = Session.getActiveUser().getEmail();
     const timestamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy/MM/dd HH:mm:ss");
-    sheet.appendRow([timestamp, user, action, targetRow].concat(dataArray));
+    // appendRow だと「=」で始まる値が数式として入るので、文字列書式で書き込む
+    const row = [timestamp, user, action, targetRow].concat((dataArray || []).map(v => (v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy/MM/dd HH:mm:ss") : (v == null ? '' : String(v)))));
+    if (sheet.getMaxColumns() < row.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), row.length - sheet.getMaxColumns());
+    const next = sheet.getLastRow() + 1;
+    if (next > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), next - sheet.getMaxRows());
+    const range = sheet.getRange(next, 1, 1, row.length);
+    range.setNumberFormat('@');
+    range.setValues([row]);
   } catch(e) {} 
 }
 
@@ -277,6 +284,18 @@ function getInitialDataLight() {
     const structure = data.reduce((acc, row, idx) => {
       let [a, ctry, cty, c, t, sy, st, isDraft, updatedAt, tags, productUrl] = row.map(v => String(v || "").trim());
       if (!a && !ctry && !cty && !c && !t) return acc;
+      // 昔の形式(本文がK列以前から始まる行)は、本文の切れ端を一覧の項目として送らない
+      const jsonAt = [8, 10].find(i => String(row[i] || '').trim().startsWith('{'));
+      if (jsonAt === 8) { updatedAt = ''; tags = ''; productUrl = ''; }
+      if (jsonAt === 10) productUrl = '';
+      // 昔の形式で本文がF列/H列から始まる行は、H列が本文の一部なので公開設定は本文側から読む
+      if (sy.startsWith("{") || isDraft.startsWith("{")) {
+        try {
+          const rec = readPlanRow_(sheet, sheet.getLastColumn(), idx + 2);
+          isDraft = String(rec.is_draft || '') === 'true' ? 'true' : 'false';
+          updatedAt = ''; tags = String(rec.tags || ''); productUrl = String(rec.product_url || '');
+        } catch (e) { isDraft = 'true'; }   // 読めない行は閲覧者には出さない
+      }
 
       if (isDraft === "true" && !isAdmin) return acc;
       if (sy.startsWith("{") || sy.length > 10) { sy = ""; st = ""; }
@@ -388,6 +407,7 @@ function getSearchIndex_(isAdmin) {
           return acc;
         }, {});
       }
+      if (!isAdmin && String(record.is_draft || '') === 'true') return;
       heavyData[idx + 2] = {
         fullText: buildSearchText_(record),
         p_av: filled(record.p_av),
@@ -411,6 +431,7 @@ function getSearchIndex_(isAdmin) {
 // 旧方式(全文をブラウザへ送る)。互換のため残すが、画面からは使わない
 function getHeavyDataForSearch() {
   try {
+    if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase() || "unknown")) throw new Error("Unauthorized.");
     return getSearchIndex_(checkAdmin_(Session.getActiveUser().getEmail().toLowerCase() || "unknown"));
   } catch (e) {
     return { status: "error", message: `Heavy Data Error: ${e.message}` };
@@ -508,17 +529,17 @@ function overlayMeta_(record, row, start) {
   return record;
 }
 
+const HIDDEN_MSG = "このページは見つからないか、非公開に設定されています（削除・統合された可能性もあります）。";
 function getPlanDetail(rowIndex) {
   try {
     const rowNum = parseInt(rowIndex, 10);
     if (isNaN(rowNum) || rowNum < 2) throw new Error("Invalid ID.");
+    const isAdmin = checkAdmin_(Session.getActiveUser().getEmail().toLowerCase());
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
-    if (rowNum > sheet.getLastRow()) throw new Error("このページは見つかりませんでした（削除された可能性があります）。");
+    if (rowNum > sheet.getLastRow()) throw new Error(isAdmin ? "このページは見つかりませんでした（削除された可能性があります）。" : HIDDEN_MSG);
     const record = readPlanRow_(sheet, sheet.getLastColumn(), rowNum);
-    if (!String(record.title || '').trim()) throw new Error("このページは見つかりませんでした（削除・統合された可能性があります）。");
-    if (record.is_draft === "true" && !checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) {
-      throw new Error("このページは現在非公開に設定されています。");
-    }
+    if (!String(record.title || '').trim()) throw new Error(isAdmin ? "このページは見つかりませんでした（削除・統合された可能性があります）。" : HIDDEN_MSG);
+    if (record.is_draft === "true" && !isAdmin) throw new Error(HIDDEN_MSG);
     return record;
   } catch (e) { return { status: "error", message: e.message }; }
 }
@@ -644,7 +665,7 @@ function uploadImage(base64Data) {
       sheet = ss.insertSheet(CONFIG.SHEET_IMAGES);
       sheet.appendRow(["ImageID", "Timestamp", "Data1", "Data2", "Data3", "Data4", "Data5"]);
     }
-    const imgId = "IMG_" + new Date().getTime() + "_" + Math.floor(Math.random() * 1000);
+    const imgId = "IMG_" + Utilities.getUuid().replace(/-/g, '');   // 推測できないID
     const ts = new Date();
 
     const CHUNK_SIZE = 45000;
@@ -660,9 +681,25 @@ function uploadImage(base64Data) {
 
 // ★高速化: 全行・全列(=全画像のBase64本体)を毎回読み込んでいたのをやめ、
 //         まずID列(A列)だけを読んで該当行を特定し、必要な行のBase64だけを読み込む
-function getImagesByIds(ids) {
+function getImagesByIds(ids, ctx) {
   try {
-    if (!ids || ids.length === 0) return {};
+    if (!Array.isArray(ids) || ids.length === 0) return {};
+    ids = ids.map(String).slice(0, 200);
+    // 管理者以外は「今見ているページ(公開中)の本文に入っている画像」だけ返す(IDの総当たりで非公開ページの画像を取れないように)
+    if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) {
+      let text = '';
+      ctx = ctx || {};
+      if (ctx.news != null) {
+        const list = getNewsData();
+        const item = Array.isArray(list) ? list.find(n => String(n.rowId) === String(ctx.news)) : null;
+        text = item ? String(item.content || '') : '';
+      } else if (ctx.plan != null) {
+        const rec = getPlanDetail(ctx.plan);
+        text = rec && rec.status !== 'error' ? JSON.stringify(rec) : '';
+      }
+      ids = ids.filter(id => id && text.indexOf(id) !== -1);
+      if (!ids.length) return {};
+    }
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(CONFIG.SHEET_IMAGES);
     if (!sheet || sheet.getLastRow() < 2) return {};
@@ -951,7 +988,7 @@ function importLegacyAgtMaster_(ss) {
   const add = rows.slice(1)
     .filter(r => String(r[0]).trim() && !existing.has(String(r[0]).trim()))
     .map(r => header.map((_, i) => r[i] == null ? '' : String(r[i])));
-  if (add.length) dest.getRange(dest.getLastRow() + 1, 1, add.length, header.length).setValues(add);
+  if (add.length) dest.getRange(dest.getLastRow() + 1, 1, add.length, header.length).setNumberFormat('@').setValues(add);
   return add.length;
 }
 
@@ -968,7 +1005,7 @@ function importLegacyAreaMaster_(ss) {
   if (!add.length) return 0;
   let lastC = colC.length;
   while (lastC > 0 && !colC[lastC - 1]) lastC--;
-  admin.getRange(2 + lastC, 3, add.length, 1).setValues(add.map(a => [a]));
+  admin.getRange(2 + lastC, 3, add.length, 1).setNumberFormat('@').setValues(add.map(a => [a]));
   return add.length;
 }
 
@@ -1164,7 +1201,7 @@ function applyLegacyMasters(agtRows, areas) {
         row[0] = a.code; row[1] = a.name || ''; row[2] = a.phone || ''; row[3] = a.email || ''; row[4] = a.web || '';
         return row;
       });
-      if (add.length) { agt.getRange(agt.getLastRow() + 1, 1, add.length, width).setValues(add); agtAdded = add.length; }
+      if (add.length) { agt.getRange(agt.getLastRow() + 1, 1, add.length, width).setNumberFormat('@').setValues(add.map(r => r.map(v => String(v == null ? '' : v)))); agtAdded = add.length; }
     }
     const admin = ss.getSheetByName(CONFIG.SHEET_ADMIN);
     if (admin && Array.isArray(areas) && areas.length) {
@@ -1174,7 +1211,7 @@ function applyLegacyMasters(agtRows, areas) {
       if (add.length) {
         let lastC = colC.length;
         while (lastC > 0 && !colC[lastC - 1]) lastC--;
-        admin.getRange(2 + lastC, 3, add.length, 1).setValues(add.map(a => [a]));
+        admin.getRange(2 + lastC, 3, add.length, 1).setNumberFormat('@').setValues(add.map(a => [a]));
         areaAdded = add.length;
       }
     }
@@ -1209,7 +1246,7 @@ function saveAreaAlias_(cat, from, to) {
   list.forEach(a => { if (a.cat === cat && a.to === from) a.to = to; });   // A→B のあと B→C なら A→C に付け替え
   list.push({ cat: cat, from: from, to: to });
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).clearContent();
-  if (list.length) sh.getRange(2, 1, list.length, 3).setValues(list.map(a => [a.cat, a.from, a.to]));
+  if (list.length) sh.getRange(2, 1, list.length, 3).setNumberFormat('@').setValues(list.map(a => [a.cat, a.from, a.to]));
 }
 
 // 行の JSON を書き換える(更新日時の列はそのまま = 旧シート由来かどうかの目印を変えない)

@@ -3138,6 +3138,65 @@ const OTHER_KEYS = OTHER_TEXT_FIELDS.concat(OTHER_RICH_FIELDS, ['o_spec', 'o_tmp
 const escH = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 // リンク先に javascript: などが入っていたら無効化する(http/https/mailto/tel/相対パスだけ通す)
 const safeHref = (u) => { const t = String(u == null ? '' : u).trim(); return /^(https?:|mailto:|tel:|\/|\?|#)/i.test(t) || !/^[a-z][a-z0-9+.-]*:/i.test(t) ? t : '#'; };
+// ★本文などのHTMLを安全にする(許可リスト方式)。シートを直接書き換えられても、閲覧者のブラウザで命令が動かないように
+//   - <template> の中で組み立てる(画面に出す前なので onerror などは動かない)
+//   - script / iframe(Google・YouTube以外) / svg / form などは要素ごと削除、on〜 属性は削除、href/src は http(s)/mailto/tel/相対だけ
+const Safe = {
+  DROP: new Set(['SCRIPT', 'STYLE', 'FRAME', 'FRAMESET', 'OBJECT', 'EMBED', 'APPLET', 'LINK', 'META', 'BASE', 'FORM',
+    'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT', 'OPTION', 'SVG', 'MATH', 'TEMPLATE', 'NOSCRIPT', 'AUDIO', 'VIDEO', 'SOURCE', 'PORTAL', 'DIALOG']),
+  URL_ATTRS: new Set(['href', 'src', 'xlink:href', 'background', 'poster', 'action', 'formaction', 'data', 'cite', 'longdesc', 'srcset']),
+  url(u, isImg) {
+    const t = String(u == null ? '' : u).replace(/[\u0000- \u007f-\u009f]/g, '');
+    if (!t) return true;
+    if (isImg && /^data:image\/(png|jpe?g|gif|webp);/i.test(t)) return true;
+    if (/^(https?:|mailto:|tel:)/i.test(t)) return true;
+    return !/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^&/.test(t);   // 相対パス・#・?
+  },
+  embedUrl(u) { return /^https:\/\/(docs\.google\.com|www\.youtube\.com|www\.youtube-nocookie\.com|player\.vimeo\.com)\//i.test(String(u || '').trim()); },
+  clean(root) {
+    root.querySelectorAll('*').forEach(el => {
+      const tag = el.tagName.toUpperCase();
+      if (Safe.DROP.has(tag) || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') { el.remove(); return; }
+      if (tag === 'IFRAME' && !Safe.embedUrl(el.getAttribute('src'))) { el.remove(); return; }
+      Array.from(el.attributes).forEach(a => {
+        const n = a.name.toLowerCase();
+        if (n.startsWith('on') || n === 'srcdoc' || n === 'style' && /expression|javascript:|url\s*\(\s*['"]?\s*(?!https?:|data:image)/i.test(a.value)) { el.removeAttribute(a.name); return; }
+        if (Safe.URL_ATTRS.has(n) && (n === 'srcset' || n === 'action' || n === 'formaction' || n === 'data' || !Safe.url(a.value, n === 'src' && tag === 'IMG'))) el.removeAttribute(a.name);
+      });
+      if (tag === 'A' && el.getAttribute('target') === '_blank') el.setAttribute('rel', 'noopener noreferrer');
+    });
+    return root;
+  },
+  html(str) {
+    const t = document.createElement('template');
+    t.innerHTML = String(str == null ? '' : str);
+    Safe.clean(t.content);
+    return t.innerHTML;
+  },
+  // 1件分のデータ(プラン・ニュース)を表示用に安全にしたコピーを返す。JSONの文字列(Q&A・リンクなど)は中身ごとに処理
+  value(v) {
+    // 「5<6」のようなただの文字はそのまま。タグらしきもの(<b> <img ...> <!-- など)がある時だけ処理する
+    if (typeof v !== 'string' || !/<[a-zA-Z!\/?]/.test(v)) return v;
+    const t = v.trim();
+    if ((t[0] === '[' || t[0] === '{')) {
+      try { return JSON.stringify(Safe.deep(JSON.parse(t))); } catch (e) {}
+    }
+    return Safe.html(v);
+  },
+  deep(o) {
+    if (typeof o === 'string') return /<[a-zA-Z!\/?]/.test(o) ? Safe.html(o) : o;
+    if (Array.isArray(o)) return o.map(Safe.deep);
+    if (o && typeof o === 'object') { const r = {}; Object.keys(o).forEach(k => { r[k] = Safe.deep(o[k]); }); return r; }
+    return o;
+  },
+  record(rec) {
+    if (!rec || typeof rec !== 'object') return rec;
+    const out = {};
+    Object.keys(rec).forEach(k => { out[k] = Safe.value(rec[k]); });
+    return out;
+  },
+};
+
 // localStorage が使えない環境(シークレット・制限付きブラウザ)でも止まらないように
 const lsGet = (k, def) => { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
@@ -3275,7 +3334,7 @@ const Compare = {
       let rowsHtml = '';
       keys.forEach(k => {
         let val = item[k.key] || '-';
-        if (k.key === 'title') val = `<strong style="font-size:16px; color:var(--c-primary);">${val.replace(/（コピー）/g, '').replace(/\(コピー\)/g, '').trim()}</strong>`;
+        if (k.key === 'title') val = `<strong style="font-size:16px; color:var(--c-primary);">${escH(val.replace(/（コピー）/g, '').replace(/\(コピー\)/g, '').trim())}</strong>`;
         else if (val !== '-') val = UI.formatVal(val);
         
         rowsHtml += `
@@ -3372,11 +3431,11 @@ const Linter = {
           </div>
           <div class="linter-list">
             ${errors.map(err => `
-              <div class="linter-item" onclick="Controller.loadDetail(${err.plan.id}); Linter.hide();">
-                <div style="font-weight:bold; font-size: 14.5px; color: #111;">${err.plan.title}</div>
-                <div style="font-size:12px; color:var(--c-sub); margin-top:4px;">${err.plan.pathStr}</div>
+              <div class="linter-item" onclick="Controller.loadDetail(${Number(err.plan.id) || 0}); Linter.hide();">
+                <div style="font-weight:bold; font-size: 14.5px; color: #111;">${escH(err.plan.title)}</div>
+                <div style="font-size:12px; color:var(--c-sub); margin-top:4px;">${escH(err.plan.pathStr)}</div>
                 <div class="linter-errors">
-                  ${err.issues.map(i => `<span><i class="bi bi-x-circle"></i> ${i}</span>`).join('')}
+                  ${err.issues.map(i => `<span><i class="bi bi-x-circle"></i> ${escH(i)}</span>`).join('')}
                 </div>
               </div>
             `).join('')}
@@ -3819,7 +3878,7 @@ const CMS = {
     const container = document.getElementById('md-gallery-preview');
     container.innerHTML = State.currentGallery.map((src, index) => `
       <div style="position:relative; width:120px; height:120px; border:1px solid var(--c-border); border-radius:4px; overflow:hidden;">
-        <img src="${src}" style="width:100%; height:100%; object-fit:cover;">
+        <img src="${escH(Safe.url(src, true) ? src : '')}" style="width:100%; height:100%; object-fit:cover;">
         <button type="button" onclick="CMS.removeGalleryImage(${index})" style="position:absolute; top:2px; right:2px; background:rgba(0,0,0,0.6); color:#fff; border:none; border-radius:50%; width:20px; height:20px; font-size:10px; cursor:pointer; display:flex; align-items:center; justify-content:center;">×</button>
       </div>
     `).join('');
@@ -3851,7 +3910,7 @@ const CMS = {
       templateFields.forEach(f => {
         if (agt[f] && miniEditors[f]) {
            let val = agt[f].replace(/\n/g, '<br>');
-           miniEditors[f].root.innerHTML = val;
+           miniEditors[f].root.innerHTML = Safe.html(val);
         }
       });
       UI.showToast("AGTマスタのテンプレートをすべて読み込みました", "success");
@@ -4044,7 +4103,7 @@ const CMS = {
     }
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    toast.innerHTML = type === 'success' ? `<i class="bi bi-check-circle-fill"></i> ${msg}` : `<i class="bi bi-exclamation-triangle-fill"></i> ${msg}`;
+    toast.innerHTML = type === 'success' ? `<i class="bi bi-check-circle-fill"></i> ${escH(msg)}` : `<i class="bi bi-exclamation-triangle-fill"></i> ${escH(msg)}`;
     container.appendChild(toast);
 
     setTimeout(() => toast.classList.add('show'), 10);
@@ -4561,7 +4620,7 @@ const CMS = {
       const areaBg = n.is_important === "true" ? '#d63301' : 'var(--c-primary)';
       const itemBg = n.is_important === "true" ? 'border-left:4px solid #d63301; background:#fffcfc;' : '';
 
-      return `        <div class="news-item" style="${itemBg}" data-action="viewNews" data-payload="${n.rowId}">           <div style="font-size:12px; color:var(--c-sub); margin-bottom:8px; display:flex; gap:10px; align-items:center;">             ${unreadBadgeHtml}             <span style="background:${areaBg}; color:#fff; padding:2px 6px; border-radius:3px; font-weight:bold;">${n.area}</span>             <span><i class="bi bi-clock"></i> ${n.date}</span>             ${draftBadge}           </div>           <h3 style="margin:0; font-size:15px; color:#111;">${n.title}</h3>         </div>      `;
+      return `        <div class="news-item" style="${itemBg}" data-action="viewNews" data-payload="${Number(n.rowId) || 0}">           <div style="font-size:12px; color:var(--c-sub); margin-bottom:8px; display:flex; gap:10px; align-items:center;">             ${unreadBadgeHtml}             <span style="background:${areaBg}; color:#fff; padding:2px 6px; border-radius:3px; font-weight:bold;">${escH(n.area)}</span>             <span><i class="bi bi-clock"></i> ${escH(n.date)}</span>             ${draftBadge}           </div>           <h3 style="margin:0; font-size:15px; color:#111;">${escH(n.title)}</h3>         </div>      `;
     };
 
     let html = '';
@@ -4592,7 +4651,7 @@ const CMS = {
     });
 
     orderedMonths.forEach(month => {
-      html += `<div style="font-weight:900; color:var(--c-primary); font-size:16px; margin:25px 0 10px 0; border-bottom:2px solid #e1e8f0; padding-bottom:5px; display:flex; align-items:center; gap:8px;"><i class="bi bi-calendar3"></i> ${month}</div>`;
+      html += `<div style="font-weight:900; color:var(--c-primary); font-size:16px; margin:25px 0 10px 0; border-bottom:2px solid #e1e8f0; padding-bottom:5px; display:flex; align-items:center; gap:8px;"><i class="bi bi-calendar3"></i> ${escH(month)}</div>`;
       html += grouped[month].map(n => buildItemHtml(n, '')).join('');
     });
 
@@ -4619,13 +4678,13 @@ const CMS = {
     document.title = item.title + " | 商品説明書";
 
     const contentEl = document.getElementById('nd-content');
-    contentEl.innerHTML = item.content;
+    contentEl.innerHTML = Safe.html(item.content);
     contentEl.querySelectorAll('a').forEach(a => {
       a.setAttribute('target', '_blank');
       if(!a.classList.contains('inline-link-btn')) a.classList.add('inline-link-btn');
     });
     
-    UI.processLazyImages(contentEl);
+    UI.processLazyImages(contentEl, { news: item.rowId });
     
     if (State.isAdmin) document.getElementById('admin-news-actions').classList.remove('hidden');
   },
@@ -4662,8 +4721,11 @@ const CMS = {
     if (!val) return "";
     
     if (val.trim().startsWith('<')) {
-      const tempDiv = document.createElement('div');
-      tempDiv.innerHTML = val;
+      // 画面に出す前の <template> の中で組み立て、危ないタグ・属性を取り除く
+      const tpl = document.createElement('template');
+      tpl.innerHTML = val;
+      Safe.clean(tpl.content);
+      const tempDiv = tpl.content;
       
       const walker = document.createTreeWalker(tempDiv, NodeFilter.SHOW_TEXT, null, false);
       const textNodes = [];
@@ -4677,10 +4739,7 @@ const CMS = {
       
       textNodes.forEach(n => {
         const span = document.createElement('span');
-        const escaped = n.nodeValue.replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        span.innerHTML = escaped.replace(/(https?:\/\/[^\s]+)/g, function(url) { 
-            return `<a href="${url}" target="_blank" class="inline-link-btn"><i class="bi bi-box-arrow-up-right"></i> リンクを開く</a>`; 
-        });
+        span.innerHTML = UI.linkify(n.nodeValue);
         n.parentNode.replaceChild(span, n);
       });
 
@@ -4690,15 +4749,10 @@ const CMS = {
           a.classList.add('inline-link-btn');
         }
       });
-      return tempDiv.innerHTML;
+      return tpl.innerHTML;
       
     } else {
-      const escaped = val.replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      const urlRegex = /(https?:\/\/[^\s]+)/g;
-      const linkified = escaped.replace(urlRegex, function(url) { 
-          return `<a href="${url}" target="_blank" class="inline-link-btn"><i class="bi bi-box-arrow-up-right"></i> リンクを開く</a>`; 
-      });
-      return linkified.replace(/\n/g, '<br>');
+      return UI.linkify(val).replace(/\n/g, '<br>');
     }
   },
 
@@ -4722,15 +4776,20 @@ const CMS = {
     return html;
   },
 
+  // 文字の中のURLをリンクにする。URLは引用符・<>・空白の手前までで区切り、属性に入れる前にエスケープする
   linkify: (text) => {
-    const escaped = text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    const urlRegex = /(https?:\/\/[^\s]+)/g;
-    return escaped.replace(urlRegex, function(url) { 
-        return `<a href="${url}" target="_blank" class="inline-link-btn"><i class="bi bi-box-arrow-up-right"></i> リンクを開く</a>`; 
-    });
+    const src = String(text == null ? '' : text);
+    const re = /https?:\/\/[^\s"'<>`]+/g;
+    let out = '', last = 0, m;
+    while ((m = re.exec(src))) {
+      out += escH(src.slice(last, m.index));
+      out += `<a href="${escH(m[0])}" target="_blank" rel="noopener noreferrer" class="inline-link-btn"><i class="bi bi-box-arrow-up-right"></i> リンクを開く</a>`;
+      last = m.index + m[0].length;
+    }
+    return out + escH(src.slice(last));
   },
   
-  processLazyImages: async (container) => {
+  processLazyImages: async (container, ctx) => {
     const lazyImages = container.querySelectorAll('img.lazy-load-img');
     if (lazyImages.length === 0) return;
 
@@ -4742,7 +4801,7 @@ const CMS = {
 
     if (idsToFetch.length > 0) {
       try {
-        const imageMap = await API.getImagesByIds(idsToFetch);
+        const imageMap = await API.getImagesByIds(idsToFetch, ctx || {}) || {};
         lazyImages.forEach(img => {
           const id = img.getAttribute('data-image-id');
           if (imageMap[id]) {
@@ -4844,6 +4903,7 @@ const CMS = {
 
   // ★修正1: renderDetail内のnotice表示部分を ${UI.formatVal(data.notice)} に変更
   renderDetail: (data) => {
+    data = Safe.record(data);   // 表示だけに使うコピー(編集画面には元のデータを使う)
     Stale.banner(data);
     FavRecent.addRecent(data);
     FavRecent.updateFavBtn(data.rowId);
@@ -4898,9 +4958,9 @@ const CMS = {
            const isActive = (p.id === data.rowId);
            let label = Versions.label(p, i);
            if (isActive) {
-               tabsHtml += `<div class="season-tab active"><i class="bi bi-calendar-check"></i> ${label}</div>`;
+               tabsHtml += `<div class="season-tab active"><i class="bi bi-calendar-check"></i> ${escH(label)}</div>`;
            } else {
-               tabsHtml += `<button type="button" class="season-tab" onclick="Controller.loadDetail(${p.id})"><i class="bi bi-calendar"></i> ${label}</button>`;
+               tabsHtml += `<button type="button" class="season-tab" onclick="Controller.loadDetail(${p.id})"><i class="bi bi-calendar"></i> ${escH(label)}</button>`;
            }
        });
        tabsHtml += `</div>`;
@@ -4939,7 +4999,8 @@ const CMS = {
         embedUrl = baseUrl + '/htmlembed?headers=false&widget=false&chrome=false';
         if (gidMatch) embedUrl += '&gid=' + gidMatch[1];
       }
-      iframeHtml = `<div class="sheet-iframe-wrap" style="margin-bottom:25px;"><iframe src="${embedUrl}"></iframe></div>`;
+      // Googleスプレッドシート(とYouTube等)の https のURLだけ埋め込む
+      if (Safe.embedUrl(embedUrl)) iframeHtml = `<div class="sheet-iframe-wrap" style="margin-bottom:25px;"><iframe src="${escH(embedUrl)}"></iframe></div>`;
     }
     paneBasicHtml += iframeHtml;
 
@@ -4947,7 +5008,7 @@ const CMS = {
     let agtCardHtml = "";
     if (agtCode && State.agtMaster && State.agtMaster[agtCode]) {
       const agt = State.agtMaster[agtCode];
-      agtCardHtml = `        <div class="agt-card">           <h4 class="agt-card-title"><i class="bi bi-building"></i> 催行会社 連絡先情報</h4>           <div class="agt-card-grid">             <div><span class="agt-item-label">正式会社名</span><span class="agt-item-val">${UI.linkify(agt.name)}</span></div>             <div><span class="agt-item-label">AGTコード</span><span class="agt-item-val">${UI.linkify(agtCode)}<i class="bi bi-copy copy-icon" data-v="${escH(agtCode)}" onclick="UI.copyText(this.dataset.v, this)" title="コピー"></i></span></div>             ${agt.phone ?`<div><span class="agt-item-label"><i class="bi bi-telephone-fill"></i> 電話番号</span><a href="tel:${agt.phone}" style="color:var(--c-primary); font-weight:bold; text-decoration:none;">${UI.linkify(agt.phone)}</a><i class="bi bi-copy copy-icon" data-v="${escH(agt.phone)}" onclick="UI.copyText(this.dataset.v, this)" title="コピー"></i></div>`: ''}             ${agt.email ?`<div><span class="agt-item-label"><i class="bi bi-envelope-fill"></i> メールアドレス</span><a href="mailto:${agt.email}" style="color:var(--c-primary); text-decoration:none;">${UI.linkify(agt.email)}</a><i class="bi bi-copy copy-icon" data-v="${escH(agt.email)}" onclick="UI.copyText(this.dataset.v, this)" title="コピー"></i></div>`: ''}             ${agt.web ?`<div style="grid-column:span 2;"><span class="agt-item-label"><i class="bi bi-globe"></i> WEBサイト</span><div style="display:flex; flex-wrap:wrap; gap:8px;">${UI.linkify(agt.web)}</div></div>`: ''}             ${agt.hours ?`<div style="grid-column:span 2;"><span class="agt-item-label"><i class="bi bi-clock-fill"></i> 営業時間 / 定休日</span><span style="color:#222; white-space:pre-wrap;">${UI.linkify(agt.hours)}</span></div>`: ''}           </div>         </div>      `;
+      agtCardHtml = `        <div class="agt-card">           <h4 class="agt-card-title"><i class="bi bi-building"></i> 催行会社 連絡先情報</h4>           <div class="agt-card-grid">             <div><span class="agt-item-label">正式会社名</span><span class="agt-item-val">${UI.linkify(agt.name)}</span></div>             <div><span class="agt-item-label">AGTコード</span><span class="agt-item-val">${UI.linkify(agtCode)}<i class="bi bi-copy copy-icon" data-v="${escH(agtCode)}" onclick="UI.copyText(this.dataset.v, this)" title="コピー"></i></span></div>             ${agt.phone ?`<div><span class="agt-item-label"><i class="bi bi-telephone-fill"></i> 電話番号</span><a href="tel:${escH(String(agt.phone).replace(/[^0-9+\-()]/g, ''))}" style="color:var(--c-primary); font-weight:bold; text-decoration:none;">${UI.linkify(agt.phone)}</a><i class="bi bi-copy copy-icon" data-v="${escH(agt.phone)}" onclick="UI.copyText(this.dataset.v, this)" title="コピー"></i></div>`: ''}             ${agt.email ?`<div><span class="agt-item-label"><i class="bi bi-envelope-fill"></i> メールアドレス</span><a href="mailto:${escH(String(agt.email).replace(/[\s"'<>]/g, ''))}" style="color:var(--c-primary); text-decoration:none;">${UI.linkify(agt.email)}</a><i class="bi bi-copy copy-icon" data-v="${escH(agt.email)}" onclick="UI.copyText(this.dataset.v, this)" title="コピー"></i></div>`: ''}             ${agt.web ?`<div style="grid-column:span 2;"><span class="agt-item-label"><i class="bi bi-globe"></i> WEBサイト</span><div style="display:flex; flex-wrap:wrap; gap:8px;">${UI.linkify(agt.web)}</div></div>`: ''}             ${agt.hours ?`<div style="grid-column:span 2;"><span class="agt-item-label"><i class="bi bi-clock-fill"></i> 営業時間 / 定休日</span><span style="color:#222; white-space:pre-wrap;">${UI.linkify(agt.hours)}</span></div>`: ''}           </div>         </div>      `;
     }
     
     let topLinksHtml = "";
@@ -4997,14 +5058,14 @@ const CMS = {
          
          mdHtml += `<div class="sec-title sec-title-full" style="color:#b58900; border-color:#f5e4b5;">HIS特別プラン</div>                     <div class="dash-grid" style="margin-bottom: 20px;">                       <div style="background:#fffcf0; padding:15px; border-radius:6px; border:1px solid #f5e4b5;">                         <h4 style="color:#b58900; margin:0 0 10px 0; border-bottom:1px dashed #e6d29c; padding-bottom:8px;">リゾート挙式利用時</h4>                         <div class="rich-text-val" style="font-size:14px;">${UI.formatVal(data.md_plan_resort)}</div>                       </div>                       <div style="background:#fffcf0; padding:15px; border-radius:6px; border:1px solid #f5e4b5;">                         <h4 style="color:#b58900; margin:0 0 10px 0; border-bottom:1px dashed #e6d29c; padding-bottom:8px;">お披露目パーティー利用時</h4>                         <div class="rich-text-val" style="font-size:14px;">${UI.formatVal(data.md_plan_party)}</div>                       </div>                     </div>`;
          
-         mdHtml += `<div class="dash-grid" style="margin-top:20px;">                       <div>                         <div class="sec-title">詳細情報</div>                         <table class="info-table">                           <tbody>                             ${data.md_hp ? `<tr><th>ホームページ</th><td><a href="${data.md_hp}" target="_blank" class="inline-link-btn"><i class="bi bi-box-arrow-up-right"></i> リンクを開く</a></td></tr>`: ''}                             ${data.md_salon ?`<tr><th>サロン予約</th><td><a href="${data.md_salon}" target="_blank" class="inline-link-btn"><i class="bi bi-box-arrow-up-right"></i> リンクを開く</a></td></tr>`: ''}                           </tbody>                         </table>                         <div class="sec-title" style="margin-top:20px;">衣裳代金の収受先</div>                         <table class="info-table">                           <tbody>                             ${data.md_pay_dest ?`<tr><th>収受先</th><td>${UI.linkify(data.md_pay_dest)}</td></tr>`: ''}                             ${data.md_pay_his ?`<tr><th>HIS収受</th><td><div class="rich-text-val">${UI.formatVal(data.md_pay_his)}</div></td></tr>`: ''}                             ${data.md_pay_agt ?`<tr><th>AGT収受</th><td><div class="rich-text-val">${UI.formatVal(data.md_pay_agt)}</div></td></tr>`: ''}                           </tbody>                         </table>                       </div>                       <div>                         <div class="sec-title">チャレンジ作成方法</div>                         <table class="info-table">                           <tbody>                             ${data.md_c_name ?`<tr><th>明細名称</th><td>${UI.linkify(data.md_c_name)}</td></tr>`: ''}                             ${data.md_c_agt ?`<tr><th>AGTコード</th><td>${UI.linkify(data.md_c_agt)}</td></tr>`: ''}                             ${data.md_c_city ?`<tr><th>都市</th><td>${UI.linkify(data.md_c_city)}</td></tr>`: ''}                             ${data.md_c_ivr ?`<tr><th>IVR</th><td>${UI.linkify(data.md_c_ivr)}</td></tr>` : ''}                           </tbody>                         </table>                       </div>                     </div>`;
+         mdHtml += `<div class="dash-grid" style="margin-top:20px;">                       <div>                         <div class="sec-title">詳細情報</div>                         <table class="info-table">                           <tbody>                             ${data.md_hp ? `<tr><th>ホームページ</th><td><a href="${escH(safeHref(data.md_hp))}" target="_blank" class="inline-link-btn"><i class="bi bi-box-arrow-up-right"></i> リンクを開く</a></td></tr>`: ''}                             ${data.md_salon ?`<tr><th>サロン予約</th><td><a href="${escH(safeHref(data.md_salon))}" target="_blank" class="inline-link-btn"><i class="bi bi-box-arrow-up-right"></i> リンクを開く</a></td></tr>`: ''}                           </tbody>                         </table>                         <div class="sec-title" style="margin-top:20px;">衣裳代金の収受先</div>                         <table class="info-table">                           <tbody>                             ${data.md_pay_dest ?`<tr><th>収受先</th><td>${UI.linkify(data.md_pay_dest)}</td></tr>`: ''}                             ${data.md_pay_his ?`<tr><th>HIS収受</th><td><div class="rich-text-val">${UI.formatVal(data.md_pay_his)}</div></td></tr>`: ''}                             ${data.md_pay_agt ?`<tr><th>AGT収受</th><td><div class="rich-text-val">${UI.formatVal(data.md_pay_agt)}</div></td></tr>`: ''}                           </tbody>                         </table>                       </div>                       <div>                         <div class="sec-title">チャレンジ作成方法</div>                         <table class="info-table">                           <tbody>                             ${data.md_c_name ?`<tr><th>明細名称</th><td>${UI.linkify(data.md_c_name)}</td></tr>`: ''}                             ${data.md_c_agt ?`<tr><th>AGTコード</th><td>${UI.linkify(data.md_c_agt)}</td></tr>`: ''}                             ${data.md_c_city ?`<tr><th>都市</th><td>${UI.linkify(data.md_c_city)}</td></tr>`: ''}                             ${data.md_c_ivr ?`<tr><th>IVR</th><td>${UI.linkify(data.md_c_ivr)}</td></tr>` : ''}                           </tbody>                         </table>                       </div>                     </div>`;
          paneBasicHtml += mdHtml;
       } 
     } else {
       let basicItems = [];
       if (data.product_url) {
         basicItems.push(
-          {lbl: '商品ウェブページ', val: `<a href="${data.product_url}" target="_blank" class="inline-link-btn"><i class="bi bi-globe"></i> リンクを開く</a>`}
+          {lbl: '商品ウェブページ', val: `<a href="${escH(safeHref(data.product_url))}" target="_blank" class="inline-link-btn"><i class="bi bi-globe"></i> リンクを開く</a>`}
         );
       }
       
@@ -5161,7 +5222,7 @@ const CMS = {
         });
     }
 
-    UI.processLazyImages(document.getElementById('d-content'));
+    UI.processLazyImages(document.getElementById('d-content'), { plan: data.rowId });
 
     if (State.lastSearchKeyword) {
       UI.highlightKeyword('pane-basic', State.lastSearchKeyword);
@@ -5377,7 +5438,7 @@ const CMS = {
       container.innerHTML = emails.map(email => {
         let shortName = email.split('@')[0];
         if (shortName.length > 3) shortName = shortName.substring(0, 3);
-        return `<div class="presence-user" data-email="${email}">${shortName}</div>`;
+        return `<div class="presence-user" data-email="${escH(email)}">${escH(shortName)}</div>`;
       }).join('');
     };
 
@@ -5460,7 +5521,7 @@ const CMS = {
         if (val && !val.trim().startsWith('<')) {
           val = val.replace(/\n/g, '<br>');
         }
-        miniEditors[f].root.innerHTML = val;
+        miniEditors[f].root.innerHTML = Safe.html(val);
       }
     });
 
@@ -5479,7 +5540,7 @@ const CMS = {
       UI.toggleCmsFields();
       document.getElementById('f-area-text').value = '';
       if(cat === 'その他' && document.getElementById('f-area-select').value === 'MY DRESS STYLE') {
-         if(editorMd) editorMd.root.innerHTML = data?.md_feature || '';
+         if(editorMd) editorMd.root.innerHTML = Safe.html(data?.md_feature || '');
       }
     } else if (cat === 'キャンペーン') {
       document.getElementById('f-area-text').value = data?.area || '';
@@ -5501,7 +5562,7 @@ const CMS = {
     edWrap.classList.toggle('hidden', !!State.cmsKeepNotice);
     const edToolbar = edWrap.parentElement.querySelector(':scope > .ql-toolbar');
     if (edToolbar) edToolbar.classList.toggle('hidden', !!State.cmsKeepNotice);
-    editor.root.innerHTML = State.cmsKeepNotice ? '' : (data?.notice || '');
+    editor.root.innerHTML = State.cmsKeepNotice ? '' : Safe.html(data?.notice || '');
     
     UI.processLazyImages(document.getElementById('editor-container'));
 
@@ -5564,7 +5625,7 @@ const CMS = {
     const isDraftSelect = document.getElementById('fn-is_draft');
     if (isDraftSelect) isDraftSelect.value = data?.is_draft === "true" ? "true" : "false";
 
-    editorNews.root.innerHTML = data?.content || '';
+    editorNews.root.innerHTML = Safe.html(data?.content || '');
     
     UI.processLazyImages(document.getElementById('editor-news-container'));
   }
@@ -5632,7 +5693,7 @@ const Controller = {
 
     let html = '<option value="">すべてのエリア</option>';
     sortedAreas.forEach(area => {
-      html += `<option value="${area}">${area}</option>`;
+      html += `<option value="${escH(area)}">${escH(area)}</option>`;
     });
     select.innerHTML = html;
   },
@@ -5788,9 +5849,9 @@ const Controller = {
       if (itemDateNum < fromNum || itemDateNum > toNum) return false;
 
       if (searchWord) {
-        const tempDiv = document.createElement("div");
-        tempDiv.innerHTML = n.content;
-        const plainContent = tempDiv.textContent || tempDiv.innerText || "";
+        const tempDiv = document.createElement("template");   // 画面外でも <div> だと画像の onerror が動くため template を使う
+        tempDiv.innerHTML = n.content || '';
+        const plainContent = tempDiv.content.textContent || "";
 
         const t = Controller.toHalfWidth(n.title);
         const a = Controller.toHalfWidth(n.area);
