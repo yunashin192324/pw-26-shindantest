@@ -60,6 +60,7 @@
     @keyframes spin { 100% { transform: rotate(360deg); } }
     .spin { display: inline-block; animation: spin 1s linear infinite; }
 
+    .tree-rename { flex: 1; min-width: 0; font: inherit; padding: 2px 6px; border: 1px solid var(--c-primary); border-radius: 4px; margin-right: 8px; }
     .tree-item { padding: 12px 20px; cursor: pointer; user-select: none; display: flex; justify-content: space-between; align-items: center; transition: background 0.2s; }
     .tree-item:hover { filter: brightness(0.97); }
     .tree-item i.bi-chevron-right { color: #adb5bd; font-size: 12px; transition: transform 0.2s; }
@@ -3225,7 +3226,7 @@ const Compare = {
         <div class="compare-tray-list">
           ${Compare.items.map((item, i) => `
             <div class="compare-tray-item">
-              <span class="compare-tray-title" title="${item.title}">${item.title.replace(/（コピー）/g, '').replace(/\(コピー\)/g, '').trim()}</span>
+              <span class="compare-tray-title" title="${escH(item.title)}">${escH(item.title.replace(/（コピー）/g, '').replace(/\(コピー\)/g, '').trim())}</span>
               <i class="bi bi-x-circle-fill" onclick="Compare.removeItem(${i})"></i>
             </div>
           `).join('')}
@@ -4303,7 +4304,12 @@ const CMS = {
         if (State.isAdmin) wrap.draggable = true;
         
         node.className = `tree-item ${lvl===0?'lvl-0':`indent-${Math.min(lvl, 3)}`}`;
-        node.innerHTML = `<span>${k}</span> <i class="bi bi-chevron-right"></i>`;
+        node.innerHTML = `<span class="tree-name">${escH(k)}</span> <i class="bi bi-chevron-right"></i>`;
+        // 管理者: フォルダ名をダブルクリックで名前変更(カテゴリ直下より下。「共通プラン」は対象外)
+        if (State.isAdmin && lvl >= 1 && k.trim() !== '共通プラン') {
+          node.title = 'ダブルクリックで名前を変更';
+          node.ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); UI.renameFolderInline(node, wrap, path.concat(k)); };
+        }
         
         node.onclick = (e) => {
           const parentGroup = wrap.parentElement;
@@ -4391,6 +4397,47 @@ const CMS = {
     };
     root.appendChild(build(struct, 0, []));
     Stale.decorate();
+  },
+
+  // サイドバーのフォルダ名をその場で変更する(管理者)。Enter/フォーカスが外れたら保存、Escで取り消し
+  renameFolderInline: (node, wrap, fullPath) => {
+    if (node.querySelector('input.tree-rename')) return;
+    const span = node.querySelector('.tree-name');
+    const oldName = fullPath[fullPath.length - 1];
+    const input = document.createElement('input');
+    input.type = 'text'; input.className = 'tree-rename'; input.value = oldName; input.maxLength = 60;
+    span.replaceWith(input);
+    wrap.draggable = false;
+    input.focus(); input.select();
+    ['click', 'mousedown', 'dblclick'].forEach(ev => input.addEventListener(ev, e => e.stopPropagation()));
+    let done = false;
+    const restore = () => { input.replaceWith(span); wrap.draggable = true; };
+    const finish = async (save) => {
+      if (done) return; done = true;
+      const to = input.value.replace(/\s+/g, ' ').trim();
+      if (!save || !to || to === oldName) { restore(); return; }
+      // 同じ階層に同じ名前のフォルダがあれば、まとめてよいか確認
+      const siblings = Array.from(wrap.parentElement ? wrap.parentElement.children : []).map(c => c.dataset && c.dataset.treeName).filter(Boolean);
+      const where = fullPath.slice(0, -1).join(' ＞ ');
+      const msg = siblings.includes(to)
+        ? `${where} に「${to}」は既にあります。\n「${oldName}」のプランを「${to}」にまとめますか？`
+        : `${where} の「${oldName}」を「${to}」に変更しますか？`;
+      if (!confirm(msg + (fullPath.length === 2 ? `\n（次回以降の「旧商説から更新」でも「${to}」に入るようになります）` : ''))) { restore(); return; }
+      span.textContent = to; restore();
+      UI.toggleLoading(true);
+      try {
+        const res = await API.renameFolder(fullPath, to);
+        if (!res || res.status !== 'success') throw new Error((res && res.message) || '名前を変更できませんでした');
+        UI.showToast(`「${to}」に変更しました（${res.moved}件）`);
+        await Controller.init();
+      } catch (e) { span.textContent = oldName; UI.showToast(e.message, 'error'); UI.toggleLoading(false); }
+    };
+    input.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
   },
 
   // サイドバーのツリーを管理者がドラッグで並べ替える(同じ階層の中だけ)。並び順はサーバーに保存し全員に反映
@@ -4608,7 +4655,7 @@ const CMS = {
       bulkActions.classList.remove('hidden');
     }
     
-    container.innerHTML = results.map(p => `      <div class="news-item" style="border-left: 4px solid var(--c-primary); display:flex; align-items:flex-start; gap:15px;">         ${State.isAdmin ?`<input type="checkbox" class="bulk-check" value="${p.id}" style="margin-top:5px; transform:scale(1.2);">`: ''}         <div style="flex:1;" data-action="viewPlanSearch" data-payload="${p.id}">           <div style="font-size:12px; color:var(--c-sub); margin-bottom:6px; font-weight:bold;">${p.pathStr}</div>           <h3 style="margin:0; font-size:16px; color:var(--c-text);"><i class="bi bi-file-earmark-text" style="color:var(--c-primary); margin-right:5px;"></i> ${p.title}</h3>         </div>       </div>    `).join('');
+    container.innerHTML = results.map(p => `      <div class="news-item" style="border-left: 4px solid var(--c-primary); display:flex; align-items:flex-start; gap:15px;">         ${State.isAdmin ?`<input type="checkbox" class="bulk-check" value="${p.id}" style="margin-top:5px; transform:scale(1.2);">`: ''}         <div style="flex:1;" data-action="viewPlanSearch" data-payload="${p.id}">           <div style="font-size:12px; color:var(--c-sub); margin-bottom:6px; font-weight:bold;">${escH(p.pathStr)}</div>           <h3 style="margin:0; font-size:16px; color:var(--c-text);"><i class="bi bi-file-earmark-text" style="color:var(--c-primary); margin-right:5px;"></i> ${escH(p.title)}</h3>         </div>       </div>    `).join('');
   },
 
   formatVal: (val) => {

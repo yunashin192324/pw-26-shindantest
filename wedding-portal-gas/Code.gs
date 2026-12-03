@@ -1220,6 +1220,13 @@ function rewriteRowRecord_(sheet, rowNum, rec, metaOverride) {
   const chunks = [];
   for (let i = 0; i < json.length; i += 45000) chunks.push(json.substring(i, i + 45000));
   const meta = cur.slice();
+  // 昔の形式(本文がK列以前から始まる行)は、本文の切れ端が左の列に残らないよう、その列を本文の値で埋め直す
+  const start = JSON_STARTS.find(i => i < 11 && String(cur[i] || '').trim().startsWith('{'));
+  if (start !== undefined && !String(cur[11] || '').trim().startsWith('{')) {
+    const META_KEYS = ['area', 'country', 'city', 'cat', 'title', 'season_year', 'season_type', 'is_draft', 'updated_at', 'tags', 'product_url'];
+    for (let i = start; i < 11; i++) meta[i] = rec[META_KEYS[i]] == null ? '' : rec[META_KEYS[i]];
+    if (start <= 7) meta[7] = rec.is_draft === 'true' ? 'true' : 'false';
+  }
   Object.keys(metaOverride || {}).forEach(k => { meta[k] = metaOverride[k]; });
   const values = meta.concat(chunks);
   if (sheet.getMaxColumns() < values.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), values.length - sheet.getMaxColumns());
@@ -1360,6 +1367,97 @@ function moveFolder_(cat, from, to) {
     bumpCache_();
     return { status: "success", moved: moved };
   } finally { lock.releaseLock(); }
+}
+
+/**
+ * サイドバーのフォルダ名の変更(管理者)。path = ['ウェディング', 'バリ島'] / ['フォト', 'ヨーロッパ', 'フランス'] など、ツリーで見えている並び。
+ *   1段目(エリア・サブカテゴリ)=A列、2段目(国)=B列、3段目(都市)=C列 を書き換える。行の本文(JSON)側も合わせて直す
+ *   変更先が既にあるフォルダ名なら、そのフォルダにまとまる(統合と同じ)
+ *   エリア名の変更は「エリア読み替え」にも記録し、次回以降の「旧商説から更新」でも新しい名前に入るようにする
+ *   並び替えで保存した順番も、新しい名前に付け替える
+ */
+const FOLDER_COLS = [['area', 0], ['country', 1], ['city', 2]];
+function renameFolder(path, newName) {
+  if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  if (!Array.isArray(path) || path.length < 2 || path.length > 4) return { status: "error", message: "このフォルダは名前を変更できません" };
+  path = path.map(v => String(v == null ? '' : v).trim());
+  const to = String(newName == null ? '' : newName).replace(/\s+/g, ' ').trim();
+  const cat = path[0], levels = path.slice(1), from = levels[levels.length - 1];
+  if (!to) return { status: "error", message: "新しい名前を入力してください" };
+  if (to.length > 60) return { status: "error", message: "名前は60文字以内にしてください" };
+  if (to === from) return { status: "success", moved: 0 };
+  if (from === '共通プラン' || to === '共通プラン' || to === '（エリア未設定）' || to === '未分類') return { status: "error", message: "この名前は使えません" };
+  const simpleCat = (cat === 'その他' || cat === 'キャンペーン' || cat === 'お役立ち情報');
+  if (simpleCat && levels.length > 1) return { status: "error", message: "このフォルダは名前を変更できません" };
+  if (levels.length > 3) return { status: "error", message: "このフォルダは名前を変更できません" };
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error("System is busy.");
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
+    const last = sheet.getLastRow();
+    if (last < 2) return { status: "success", moved: 0 };
+    const meta = sheet.getRange(2, 1, last - 1, 5).getValues();
+    const lastCol = Math.max(sheet.getLastColumn(), 11);
+    // ツリーの表示名 → シートの値(空欄は「（エリア未設定）」「未分類」として表示している)
+    const cellOf = (lvlIdx, shown) => {
+      if (lvlIdx === 0 && (shown === '（エリア未設定）' || (simpleCat && shown === '未分類'))) return '';
+      return shown;
+    };
+    const catOf = (v) => { const c = String(v || '').trim() || '未分類'; return c === 'フォトウェディング' ? 'フォト' : c; };
+    const target = levels.length - 1;
+    const [field, col] = FOLDER_COLS[target];
+    let moved = 0;
+    meta.forEach((r, i) => {
+      if (catOf(r[3]) !== cat) return;
+      for (let j = 0; j <= target; j++) {
+        if (String(r[FOLDER_COLS[j][1]] || '').trim() !== cellOf(j, levels[j])) return;
+      }
+      const rowNum = i + 2;
+      backupData_('RENAME_FOLDER', rowNum, sheet.getRange(rowNum, 1, 1, lastCol).getValues()[0]);
+      const rec = readPlanRow_(sheet, lastCol, rowNum);
+      delete rec.status; delete rec.rowId;
+      rec[field] = to;
+      const over = {}; over[col] = to;
+      rewriteRowRecord_(sheet, rowNum, rec, over);
+      moved++;
+    });
+    if (!moved) return { status: "error", message: "このフォルダのプランが見つかりませんでした。画面を更新してやり直してください。" };
+    if (target === 0 && cellOf(0, from)) saveAreaAlias_(cat, from, to);
+    renameTreeOrder_(path, to);
+    SpreadsheetApp.flush();
+    bumpCache_();
+    return { status: "success", moved: moved };
+  } finally { lock.releaseLock(); }
+}
+
+// 並び順シートの名前を付け替える(親の並びの中の名前と、配下のフォルダの「親のパス」)
+function renameTreeOrder_(path, to) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_ORDER);
+  if (!sheet || sheet.getLastRow() < 2) return;
+  const parentKey = JSON.stringify(path.slice(0, -1));
+  const from = path[path.length - 1];
+  const oldPrefix = JSON.stringify(path).slice(0, -1);              // ["ウェディング","バリ島"
+  const newPrefix = JSON.stringify(path.slice(0, -1).concat(to)).slice(0, -1);
+  const range = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2);
+  const rows = range.getValues();
+  let changed = false;
+  rows.forEach(r => {
+    const key = String(r[0] || '');
+    if (key === parentKey) {
+      const list = parseJsonSafe_(String(r[1] || '[]'));
+      if (Array.isArray(list) && list.indexOf(from) !== -1) {
+        const next = list.map(n => (n === from ? to : n)).filter((n, i, a) => a.indexOf(n) === i);
+        r[1] = JSON.stringify(next); changed = true;
+      }
+    } else if (key === oldPrefix + ']' || key.indexOf(oldPrefix + ',') === 0) {
+      r[0] = newPrefix + key.slice(oldPrefix.length); changed = true;
+    }
+  });
+  if (!changed) return;
+  range.setNumberFormat('@');
+  range.setValues(rows);
+  CacheService.getScriptCache().remove(TREE_ORDER_CACHE_KEY);
 }
 
 /** プランの統合: merged の内容を keepId の行に保存し、dropId の行を削除する(両方バックアップ) */
