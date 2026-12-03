@@ -388,6 +388,29 @@
     .linter-errors span { background: #ffeaef; padding: 2px 6px; border-radius: 4px; margin-right: 6px; display: inline-block; margin-bottom: 4px; }
 
     .quick-access-panel { margin-bottom: 25px; }
+    .upd-panel { margin-bottom: 25px; }
+    .hs-bar { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
+    .hs-row { display: grid; grid-template-columns: 140px 150px 1fr auto; gap: 10px; align-items: center; padding: 8px 6px; border-bottom: 1px solid #eef1f5; font-size: 13px; }
+    .hs-row:hover { background: #f8fbff; }
+    .hs-act { font-weight: 700; color: var(--c-primary); }
+    .hs-act.off { color: var(--c-sub); font-weight: 400; }
+    .hs-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hs-sub { font-size: 11.5px; color: var(--c-sub); }
+    .hs-diff { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 10px 0; }
+    .hs-diff th, .hs-diff td { border: 1px solid var(--c-border); padding: 6px 8px; vertical-align: top; text-align: left; }
+    .hs-diff th { background: #f5f7fa; white-space: nowrap; }
+    .hs-old { background: #fff8e6; } .hs-cur { background: #f1f8f2; }
+    .hs-preview { border: 1px solid var(--c-border); border-radius: 6px; padding: 12px; max-height: 300px; overflow: auto; background: #fff; }
+    @media (max-width: 700px) { .hs-row { grid-template-columns: 1fr; gap: 3px; } }
+    .upd-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+    .upd-item { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: 6px; cursor: pointer; background: #fff; min-width: 0; }
+    .upd-item:hover { border-color: var(--c-primary); background: #f5f9ff; }
+    .upd-title { font-weight: 700; font-size: 14px; color: var(--c-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .upd-meta { font-size: 12px; color: var(--c-sub); display: flex; gap: 6px; align-items: center; min-width: 0; }
+    .upd-meta span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .upd-new, .fav-upd { background: #d63301; color: #fff; border-radius: 3px; padding: 0 5px; font-size: 11px; font-weight: 700; flex-shrink: 0; }
+    .fav-upd { margin-left: auto; }
+    .upd-more { margin-top: 8px; font-size: 13px; }
     .qa-header { font-size: 16px; font-weight: 800; color: var(--c-primary); margin-bottom: 15px; display: flex; align-items: center; gap: 8px; border-bottom: 2px solid #eef5fd; padding-bottom: 8px;}
     .qa-tile-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 15px; }
     .qa-tile { background: linear-gradient(135deg, #ffffff, #fdfdfd); border: 1px solid #dce0e4; border-bottom: 4px solid var(--c-primary); border-radius: 8px; padding: 18px 10px; text-align: center; cursor: pointer; transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275); display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 2px 5px rgba(0,0,0,0.03);}
@@ -479,6 +502,9 @@
     <button class="btn-outline" style="width: 100%; justify-content: center; font-size: 12px; font-weight: bold; margin-top: 8px; background:#fff;" onclick="MergeTool.open()">
       <i class="bi bi-intersect"></i> フォルダ・重複の整理
     </button>
+    <button class="btn-outline" style="width: 100%; justify-content: center; font-size: 12px; font-weight: bold; margin-top: 8px; background:#fff;" onclick="BackupLog.open()">
+      <i class="bi bi-clock-history"></i> 変更履歴・復元
+    </button>
     <button class="btn-outline" style="width: 100%; justify-content: center; font-size: 12px; font-weight: bold; margin-top: 8px; background:#fff;" onclick="Stale.open()" id="stale-btn">
       <i class="bi bi-hourglass-split"></i> 古いページチェック<span id="stale-count"></span>
     </button>
@@ -491,6 +517,7 @@
 <main class="main">
   <div id="view-home" class="view-panel card">
     <div id="quick-access-container"></div>
+    <div id="home-updates"></div>
 
     <div style="background: #fafbfc; border: 1px solid var(--c-border); border-radius: 8px; padding: 20px; margin-bottom: 25px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
@@ -563,6 +590,7 @@
         <button class="btn-outline" data-action="home"><i class="bi bi-arrow-left"></i> 戻る</button>
         <button class="btn-outline" onclick="UI.copyLink('news')"><i class="bi bi-link-45deg"></i> リンクコピー</button>
         <div id="admin-news-actions" class="hidden" style="display:flex; gap:10px; border-left: 2px solid #ddd; padding-left: 10px; flex-wrap:wrap;">
+          <button class="btn-outline" onclick="BackupLog.open({ row: State.currentNews && State.currentNews.rowId, kind: 'news' })"><i class="bi bi-clock-history"></i> 履歴</button>
           <button class="btn-primary" data-action="editNews"><i class="bi bi-pencil-square"></i> 編集</button>
           <button class="btn-danger" data-action="deleteNews"><i class="bi bi-trash"></i> 削除</button>
         </div>
@@ -635,6 +663,7 @@
         <div id="admin-actions" class="hidden" style="display:flex; gap:10px; border-left: 2px solid #ddd; padding-left: 10px; flex-wrap:wrap;">
           <button class="btn-outline" data-action="copy"><i class="bi bi-files"></i> 複製</button>
           <button class="btn-outline" onclick="PlanMerge.pick()"><i class="bi bi-intersect"></i> 統合</button>
+          <button class="btn-outline" onclick="BackupLog.open({ row: State.currentPlan && State.currentPlan.rowId, kind: 'plan' })"><i class="bi bi-clock-history"></i> 履歴</button>
           <button class="btn-primary" data-action="edit"><i class="bi bi-pencil-square"></i> 編集</button>
           <button class="btn-danger" data-action="delete"><i class="bi bi-trash"></i> 削除</button>
         </div>
@@ -2841,6 +2870,141 @@ const Stale = {
   },
 };
 
+// ★変更履歴・復元(管理者): バックアップシートを新しい順に見て、元に戻す
+const BackupLog = {
+  ACT: { SAVE: '編集して保存した時の、保存前', DELETE: '削除した時の、削除前', BULK_UPDATE: '一括変更の前', LEGACY_SYNC: '旧商説から更新した時の、更新前',
+    MERGE_FOLDER: 'フォルダ統合の前', RENAME_FOLDER: 'フォルダ名変更の前', MERGE_KEEP: 'プラン統合の前（残した方）', MERGE_DROP: 'プラン統合で消した方',
+    LINK_REPLACE: 'リンク置き換えの前', RESTORE_BEFORE: '復元した時の、復元前', NEWS_SAVE: 'ニュースを保存した時の、保存前', NEWS_DELETE: 'ニュースを削除した時の、削除前',
+    NEWS_RESTORE_BEFORE: 'ニュースを復元した時の、復元前', SAVE_NEW: '新規作成（保存した内容）', LEGACY_IMPORT: '旧商説の一括移行', LEGACY_SYNC_NEW: '旧商説から追加' },
+  state: { q: '', row: '', items: [], next: 0, more: false },
+  open(opts) {
+    opts = opts || {};
+    BackupLog.state = { q: '', row: opts.row ? String(opts.row) : '', kind: opts.kind || '', items: [], next: 0, more: false };
+    MergeTool.shell('<i class="bi bi-clock-history"></i> 変更履歴・復元', `
+      <div class="hs-bar">
+        <input type="text" id="hs-q" class="form-control" style="flex:1; min-width:180px;" placeholder="プラン名・ニュース名・操作・ユーザーで絞り込み" onkeydown="if(event.key==='Enter'&&!event.isComposing)BackupLog.search()">
+        <input type="text" id="hs-row" class="form-control" style="width:110px;" placeholder="行番号" value="${escH(BackupLog.state.row)}" onkeydown="if(event.key==='Enter'&&!event.isComposing)BackupLog.search()">
+        <button class="btn-primary btn-sm" onclick="BackupLog.search()"><i class="bi bi-search"></i> 探す</button>
+      </div>
+      <div class="hs-sub" style="margin-bottom:8px;">保存・削除・一括変更・統合などの直前の内容が、1年分残っています。「中身を見る」で今との違いを確認してから「この時点に戻す」を押してください（戻す前の内容も履歴に残るので、やり直せます）。</div>
+      <div id="hs-list"><div class="hs-sub">読み込み中…</div></div>
+      <div id="hs-more"></div>`);
+    BackupLog.load(false);
+  },
+  search() {
+    BackupLog.state.q = (document.getElementById('hs-q') || {}).value || '';
+    BackupLog.state.row = (document.getElementById('hs-row') || {}).value || '';
+    BackupLog.state.kind = '';
+    BackupLog.load(false);
+  },
+  async load(append) {
+    const st = BackupLog.state;
+    const list = document.getElementById('hs-list');
+    if (!append) { st.items = []; st.next = 0; }
+    try {
+      const res = await API.getBackups({ q: st.q, row: st.row, before: append ? st.next : 0, limit: 50 });
+      if (!res || res.status !== 'success') throw new Error((res && res.message) || '読み込めませんでした');
+      let items = res.items || [];
+      if (st.kind) items = items.filter(x => x.kind === st.kind || !x.kind);
+      st.items = st.items.concat(items); st.next = res.next; st.more = res.more;
+      BackupLog.render();
+    } catch (e) { if (list) list.innerHTML = `<div class="hs-sub">${escH(e.message)}</div>`; }
+  },
+  render() {
+    const st = BackupLog.state;
+    const list = document.getElementById('hs-list');
+    if (!list) return;
+    list.innerHTML = st.items.length ? st.items.map(x => `<div class="hs-row">
+        <div>${escH(x.ts)}<div class="hs-sub">${escH(String(x.user).split('@')[0])}</div></div>
+        <div class="hs-act ${x.kind ? '' : 'off'}">${escH(BackupLog.ACT[x.action] || x.action)}<div class="hs-sub">${x.kind === 'news' ? 'ニュース' : 'プラン'} ${escH(x.target)}行目</div></div>
+        <div class="hs-title" title="${escH(x.title)}">${escH(x.title || '（タイトルなし）')}<div class="hs-sub">${escH(x.path)}</div></div>
+        <div>${x.kind ? `<button class="btn-outline btn-sm" onclick="BackupLog.view(${Number(x.bRow) || 0})">中身を見る</button>` : '<span class="hs-sub">復元対象外</span>'}</div>
+      </div>`).join('') : '<div class="hs-sub">該当する履歴はありません</div>';
+    const more = document.getElementById('hs-more');
+    if (more) more.innerHTML = st.more ? '<button class="btn-outline btn-sm" style="margin-top:10px;" onclick="BackupLog.load(true)">さらに古い履歴を見る</button>' : '';
+  },
+  text(v) {
+    const t = document.createElement('template');
+    t.innerHTML = String(v == null ? '' : v);
+    return (t.content.textContent || '').replace(/\s+/g, ' ').trim();
+  },
+  async view(bRow) {
+    const body = document.getElementById('mg-body');
+    body.innerHTML = '<div class="hs-sub">読み込み中…</div>';
+    try {
+      const d = await API.getBackupDetail(bRow);
+      if (!d || d.status !== 'success') throw new Error((d && d.message) || '読み込めませんでした');
+      BackupLog.cur = d;
+      const head = `<div style="margin-bottom:10px;"><button class="btn-outline btn-sm" onclick="BackupLog.back()"><i class="bi bi-arrow-left"></i> 一覧に戻る</button></div>
+        <div style="font-weight:700; font-size:15px;">${escH(d.ts)} ／ ${escH(BackupLog.ACT[d.action] || d.action)} ／ ${d.kind === 'news' ? 'ニュース' : 'プラン'} ${escH(d.target)}行目</div>
+        <div class="hs-sub" style="margin:4px 0 10px;">操作した人: ${escH(d.user)}</div>`;
+      let main = '';
+      if (d.kind === 'plan') {
+        const a = d.record || {}, c = d.current || {};
+        const labels = PlanMerge.LABELS;
+        const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(c)))).filter(k => !/^(rowId|status|updated_at|src)$/.test(k));
+        const changed = keys.filter(k => String(a[k] == null ? '' : a[k]) !== String(c[k] == null ? '' : c[k]));
+        const cut = (v) => { const t = BackupLog.text(v); return t.length > 160 ? t.slice(0, 160) + '…' : t; };
+        main += `<div><b>この時点のタイトル:</b> ${escH(a.title || '')}　<span class="hs-sub">${escH([a.cat, a.area, a.country, a.city].filter(Boolean).join(' ＞ '))}</span></div>`;
+        main += d.current ? `<div><b>今のタイトル（${escH(d.target)}行目）:</b> ${escH(d.currentTitle || '（空）')}</div>` : `<div class="hs-sub">${escH(d.target)}行目は今は空です（削除・統合済み）</div>`;
+        main += changed.length && d.current
+          ? `<table class="hs-diff"><tr><th>項目</th><th>この時点</th><th>今</th></tr>${changed.map(k => `<tr><th>${escH(labels[k] || k)}</th><td class="hs-old">${escH(cut(a[k]))}</td><td class="hs-cur">${escH(cut(c[k]))}</td></tr>`).join('')}</table>`
+          : (d.current ? '<div class="hs-sub" style="margin:10px 0;">今の内容と同じです</div>' : '');
+        main += `<details style="margin:8px 0;"><summary>この時点の本文を見る</summary><div class="hs-preview rich-text-val">${Safe.html(a.notice || a.o_sum || a.md_feature || '')}</div></details>`;
+      } else {
+        const n = d.news || {};
+        main += `<div><b>この時点のタイトル:</b> ${escH(n.title)}　<span class="hs-sub">${escH(n.date)} ／ ${escH(n.area)}</span></div>`;
+        main += `<div><b>今のタイトル（${escH(d.target)}行目）:</b> ${escH(d.currentTitle || '（空）')}</div>`;
+        main += `<details open style="margin:8px 0;"><summary>この時点の本文</summary><div class="hs-preview rich-text-val">${Safe.html(n.content)}</div></details>`;
+      }
+      const curTitle = String(d.currentTitle || '').trim();
+      const bTitle = String((d.kind === 'plan' ? (d.record || {}).title : (d.news || {}).title) || '').trim();
+      const sameOk = !curTitle || curTitle === bTitle;
+      const btns = `<div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
+          <button class="btn-primary" onclick="BackupLog.restore('${sameOk ? 'same' : 'overwrite'}')"><i class="bi bi-arrow-counterclockwise"></i> この時点に戻す（${escH(d.target)}行目を上書き）</button>
+          <button class="btn-outline" onclick="BackupLog.restore('new')"><i class="bi bi-plus-square"></i> 別のページとして復元（新しい行に追加）</button>
+        </div>
+        ${sameOk ? '' : `<div class="hs-sub" style="margin-top:6px; color:#b45309;">※${escH(d.target)}行目は今「${escH(curTitle)}」というタイトルです。タイトルを変えた編集を戻すなら上書きで大丈夫ですが、別のページなら「別のページとして復元」を選んでください。</div>`}`;
+      body.innerHTML = head + main + btns;
+    } catch (e) { body.innerHTML = `<div style="margin-bottom:10px;"><button class="btn-outline btn-sm" onclick="BackupLog.back()">一覧に戻る</button></div><div class="hs-sub">${escH(e.message)}</div>`; }
+  },
+  back() {
+    const st = BackupLog.state;
+    const body = document.getElementById('mg-body');
+    const keep = { q: st.q, row: st.row, kind: st.kind, items: st.items, next: st.next, more: st.more };
+    BackupLog.open({ row: st.row, kind: st.kind });
+    BackupLog.state = keep;
+    const q = document.getElementById('hs-q'); if (q) q.value = st.q;
+    BackupLog.render();
+  },
+  async restore(mode) {
+    const d = BackupLog.cur;
+    if (!d) return;
+    const msg = mode === 'new'
+      ? 'この時点の内容を、新しいページとして追加します。よろしいですか？'
+      : (mode === 'overwrite' ? `${d.target}行目は今「${d.currentTitle}」です。これを上書きして、この時点（${d.ts}）の内容に戻します。\n` : `${d.target}行目を、この時点（${d.ts}）の内容に戻します。\n`)
+        + '今の内容は履歴に残るので、あとで元に戻せます。よろしいですか？';
+    if (!confirm(msg)) return;
+    UI.toggleLoading(true);
+    try {
+      const res = await API.restoreBackup(d.bRow, mode);
+      if (res && res.status === 'conflict') throw new Error(res.message);
+      if (!res || res.status !== 'success') throw new Error((res && res.message) || '復元できませんでした');
+      UI.showToast(`「${res.title}」を復元しました（${res.row}行目）`);
+      document.getElementById('merge-modal').classList.add('hidden');
+      if (res.kind === 'plan') { Prefetch.cache.delete(Number(res.row)); await Controller.init(res.row, { keepPrefetch: true, dropIds: [res.row] }); }
+      else {
+        const list = await API.getNewsList();
+        State.newsData = Array.isArray(list) ? list : [];
+        UI.renderNewsListOnly(State.newsData);
+        const item = State.newsData.find(n => Number(n.rowId) === Number(res.row));
+        if (item) { State.currentNews = item; UI.renderNewsDetail(item); UI.navigate('news-detail'); }
+        UI.toggleLoading(false);
+      }
+    } catch (e) { UI.showToast(e.message, 'error'); UI.toggleLoading(false); }
+  },
+};
+
 // ★フォルダ・重複の整理(管理者): 重なったフォルダの統合 と プランの統合(いいとこ取り)
 const MergeTool = {
   norm: (s) => String(s || '').normalize('NFKC').replace(/[（(][^）)]*[）)]/g, '').replace(/[\s　・_\-－]/g, '').replace(/島$/, '').toLowerCase(),
@@ -3753,6 +3917,55 @@ const LegacySync = {
   },
 };
 
+// ★最近更新されたプラン / お気に入りの「更新あり」
+//   更新日時(シートのI列)はポータルで保存・一括変更した時に入る。旧シートから取り込んだままの行は空
+const Updates = {
+  DAYS: 30, NEW_DAYS: 3, MAX: 8,
+  parse(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return 0;
+    const m = s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)).getTime();
+    const t = Date.parse(s);
+    return isNaN(t) ? 0 : t;
+  },
+  of(id) {
+    const p = (State.allPlans || []).find(x => Number(x.id) === Number(id));
+    return p ? Updates.parse(p.updatedAt) : 0;
+  },
+  // 前のバージョンで登録したお気に入り(seen なし)は、今の更新日時を「見た」ことにする(いきなり全部「更新あり」にならないように)
+  initSeen() {
+    if (!(State.allPlans || []).length) return;
+    let changed = false;
+    FavRecent.favs.forEach(f => { if (f.seen == null) { f.seen = Updates.of(f.id); changed = true; } });
+    if (changed) { try { localStorage.setItem('favs', JSON.stringify(FavRecent.favs)); } catch (e) {} }
+  },
+  isNewer(fav) { const t = Updates.of(fav.id); return !!t && fav.seen != null && t > Number(fav.seen || 0); },
+  fmt(t) { const d = new Date(t); return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`; },
+  list() {
+    const now = Date.now(), from = now - Updates.DAYS * 864e5;
+    return (State.allPlans || []).map(p => ({ p, t: Updates.parse(p.updatedAt) }))
+      .filter(x => x.t >= from && x.t <= now + 864e5)
+      .sort((a, b) => b.t - a.t);
+  },
+  renderHome() {
+    const box = document.getElementById('home-updates');
+    if (!box) return;
+    const all = Updates.list();
+    if (!all.length) { box.innerHTML = ''; return; }
+    const favIds = new Set(FavRecent.favs.map(f => Number(f.id)));
+    const expanded = box.dataset.expanded === '1';
+    const shown = expanded ? all : all.slice(0, Updates.MAX);
+    const now = Date.now();
+    box.innerHTML = `<div class="upd-panel"><div class="qa-header"><i class="bi bi-arrow-repeat"></i> 最近更新されたプラン（${Updates.DAYS}日以内・${all.length}件）</div>
+      <div class="upd-list">${shown.map(({ p, t }) => `<div class="upd-item" data-action="viewPlanSearch" data-payload="${Number(p.id) || 0}">
+        <div class="upd-title" title="${escH(p.title)}">${favIds.has(Number(p.id)) ? '<i class="bi bi-star-fill" style="color:#fbbc04;"></i> ' : ''}${escH(p.title)}</div>
+        <div class="upd-meta">${now - t < Updates.NEW_DAYS * 864e5 ? '<span class="upd-new">NEW</span>' : ''}<span>${Updates.fmt(t)}</span><span>${escH(p.pathStr)}</span></div>
+      </div>`).join('')}</div>
+      ${all.length > Updates.MAX ? `<button type="button" class="btn-outline btn-sm upd-more" onclick="const b=document.getElementById('home-updates'); b.dataset.expanded=b.dataset.expanded==='1'?'':'1'; Updates.renderHome();">${expanded ? '閉じる' : `すべて表示（${all.length}件）`}</button>` : ''}</div>`;
+  },
+};
+
 const FavRecent = {
   favs: (() => { try { const a = JSON.parse(localStorage.getItem('favs') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } })(),
   recents: (() => { try { const a = JSON.parse(localStorage.getItem('recents') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } })(),
@@ -3765,6 +3978,9 @@ const FavRecent = {
     FavRecent.renderSidebar();
   },
   addRecent: (plan) => {
+    // お気に入りなら「ここまで見た」を記録(更新ありバッジを消す)
+    const fav = FavRecent.favs.find(p => p.id === plan.rowId);
+    if (fav) fav.seen = Updates.of(plan.rowId);
     FavRecent.recents = FavRecent.recents.filter(p => p.id !== plan.rowId);
     FavRecent.recents.unshift({ id: plan.rowId, title: plan.title });
     if(FavRecent.recents.length > 5) FavRecent.recents.pop();
@@ -3778,7 +3994,7 @@ const FavRecent = {
       FavRecent.favs.splice(idx, 1);
       UI.showToast("お気に入りを解除しました", "error");
     } else {
-      FavRecent.favs.push({ id: plan.rowId, title: plan.title });
+      FavRecent.favs.push({ id: plan.rowId, title: plan.title, seen: Updates.of(plan.rowId) });
       UI.showToast("お気に入りに追加しました", "success");
     }
     FavRecent.save();
@@ -3814,7 +4030,11 @@ const FavRecent = {
     
     if (FavRecent.favs.length > 0) {
       favDiv.classList.remove('hidden');
-      document.getElementById('fav-list').innerHTML = FavRecent.favs.map(p => `<div class="sidebar-item" onclick="Controller.loadDetail(${Number(p.id) || 0})"><i class="bi bi-star-fill"></i> <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;" title="${escH(p.title)}">${escH(p.title)}</span></div>`).join('');
+      Updates.initSeen();
+      document.getElementById('fav-list').innerHTML = FavRecent.favs.map(p => {
+        const upd = Updates.isNewer(p);
+        return `<div class="sidebar-item" onclick="Controller.loadDetail(${Number(p.id) || 0})"${upd ? ' title="前に見た後に更新されています"' : ''}><i class="bi bi-star-fill"></i> <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;" title="${escH(p.title)}">${escH(p.title)}</span>${upd ? '<span class="fav-upd">更新あり</span>' : ''}</div>`;
+      }).join('');
     } else {
       favDiv.classList.add('hidden');
     }
@@ -4678,13 +4898,20 @@ const CMS = {
     document.title = item.title + " | 商品説明書";
 
     const contentEl = document.getElementById('nd-content');
-    contentEl.innerHTML = Safe.html(item.content);
-    contentEl.querySelectorAll('a').forEach(a => {
-      a.setAttribute('target', '_blank');
-      if(!a.classList.contains('inline-link-btn')) a.classList.add('inline-link-btn');
-    });
-    
-    UI.processLazyImages(contentEl, { news: item.rowId });
+    const fill = () => {
+      if (State.currentNews && State.currentNews.rowId !== item.rowId) return;   // 別のお知らせに移っていたら何もしない
+      contentEl.innerHTML = Safe.html(item.content);
+      contentEl.querySelectorAll('a').forEach(a => {
+        a.setAttribute('target', '_blank');
+        if(!a.classList.contains('inline-link-btn')) a.classList.add('inline-link-btn');
+      });
+      UI.processLazyImages(contentEl, { news: item.rowId });
+    };
+    if (item.content != null) fill();
+    else {
+      contentEl.innerHTML = '<div class="news-loading"><i class="bi bi-arrow-repeat"></i> 読み込み中…</div>';
+      Controller.ensureNewsContent(item).then(fill).catch(e => { contentEl.textContent = e.message; });
+    }
     
     if (State.isAdmin) document.getElementById('admin-news-actions').classList.remove('hidden');
   },
@@ -4794,15 +5021,19 @@ const CMS = {
     if (lazyImages.length === 0) return;
 
     const idsToFetch = [];
+    const cache = UI._imgCache || (UI._imgCache = new Map());
     lazyImages.forEach(img => {
       const id = img.getAttribute('data-image-id');
+      if (id && cache.has(id)) { img.src = cache.get(id); img.classList.remove('lazy-load-img'); return; }
       if (id && !idsToFetch.includes(id)) idsToFetch.push(id);
     });
 
     if (idsToFetch.length > 0) {
       try {
         const imageMap = await API.getImagesByIds(idsToFetch, ctx || {}) || {};
+        Object.keys(imageMap).forEach(id => { if (imageMap[id]) { cache.set(id, imageMap[id]); if (cache.size > 80) cache.delete(cache.keys().next().value); } });
         lazyImages.forEach(img => {
+          if (!img.classList.contains('lazy-load-img')) return;   // 覚えていた画像で表示済み
           const id = img.getAttribute('data-image-id');
           if (imageMap[id]) {
             img.src = imageMap[id];
@@ -5698,14 +5929,32 @@ const Controller = {
     select.innerHTML = html;
   },
 
-  async init(targetId = null) {
+  async ensureNewsContent(item) {
+    if (!item) throw new Error('お知らせが見つかりません');
+    if (item.content != null) return item;
+    const res = await API.getNewsContent(item.rowId);
+    if (!res || res.status !== 'success') throw new Error((res && res.message) || '読み込めませんでした');
+    item.content = res.content;
+    return item;
+  },
+
+  // opts.keepPrefetch: 保存直後など、変わったプラン(opts.dropIds)以外の先読みはそのまま使う
+  async init(targetId = null, opts = {}) {
     try {
-      const [initRes, newsRes] = await Promise.all([API.getInitialDataLight(), API.getNewsData()]);
+      // ★ニュースは待たずに、プランの一覧が届いたらすぐ画面を出す(ニュースは届き次第表示)
+      const newsPromise = API.getNewsList().then(list => {
+        State.newsData = Array.isArray(list) ? list : [];
+        UI.renderNews(State.newsData);
+        this.initNewsFilterOptions();
+        Updates.renderHome();
+        return State.newsData;
+      }).catch(e => { console.error('news', e); return State.newsData || []; });
+      State.newsReady = newsPromise;
+      const initRes = await API.getInitialDataLight();
       if (initRes.status === 'error') throw new Error(initRes.message);
       
       State.isAdmin = initRes.isAdmin;
       State.allPlans = this.flattenPlans(initRes.structure);
-      State.newsData = newsRes;
       
       if (initRes.agtMaster) State.agtMaster = initRes.agtMaster;
       if (initRes.areaMaster) State.areaMaster = initRes.areaMaster;
@@ -5731,8 +5980,7 @@ const Controller = {
       UI.renderTree(initRes.structure);
       FavRecent.renderSidebar(); 
       UI.renderQuickAccess();
-      UI.renderNews(newsRes);
-      this.initNewsFilterOptions();
+      Updates.renderHome();
       
       if (!isInitialized) {
         // ★高速化: Quillエディタ(30個近く)は管理者が編集画面を使う時にしか必要ないため、
@@ -5745,6 +5993,7 @@ const Controller = {
         await this.loadDetail(INITIAL_PLAN_ID);
       } else if (INITIAL_NEWS_ID && !isInitialized && !targetId) {
         const newsId = parseInt(INITIAL_NEWS_ID, 10);
+        await newsPromise;
         const newsItem = State.newsData.find(n => n.rowId === newsId);
         if (newsItem) {
           State.currentNews = newsItem;
@@ -5806,7 +6055,12 @@ const Controller = {
             State.currentNews = null;
             UI.withEditors(() => { UI.fillNewsCMS(null); UI.navigate('news-cms'); });
           } else if (action === 'editNews') {
-            UI.withEditors(() => { UI.fillNewsCMS(State.currentNews); UI.navigate('news-cms'); });
+            const item = State.currentNews;
+            UI.toggleLoading(true);
+            Controller.ensureNewsContent(item).then(() => {
+              UI.toggleLoading(false);
+              UI.withEditors(() => { UI.fillNewsCMS(item); UI.navigate('news-cms'); });
+            }).catch(e => { UI.toggleLoading(false); UI.showToast(e.message, 'error'); });
           } else if (action === 'deleteNews') {
             Controller.deleteNews();
           }
@@ -5816,7 +6070,8 @@ const Controller = {
 
       // ★裏で: サーバー側の検索の準備(ブラウザには何も送られない)。画面表示の邪魔をしないよう少し待ってから
       State.serverSearchCache = {};
-      Prefetch.clear();
+      if (opts.keepPrefetch) (opts.dropIds || []).forEach(id => Prefetch.cache.delete(Number(id)));
+      else Prefetch.clear();
       Prefetch.bind(document.getElementById('tree'));
       Prefetch.bind(document.getElementById('search-results-container'));
       Prefetch.bind(document.getElementById('app-sidebar'));
@@ -5849,9 +6104,7 @@ const Controller = {
       if (itemDateNum < fromNum || itemDateNum > toNum) return false;
 
       if (searchWord) {
-        const tempDiv = document.createElement("template");   // 画面外でも <div> だと画像の onerror が動くため template を使う
-        tempDiv.innerHTML = n.content || '';
-        const plainContent = tempDiv.content.textContent || "";
+        const plainContent = n.text || '';   // 一覧に付いている検索用の文字(本文のHTMLは開いた時に取る)
 
         const t = Controller.toHalfWidth(n.title);
         const a = Controller.toHalfWidth(n.area);
@@ -6137,7 +6390,7 @@ const Controller = {
       const res = await API.saveData(payload);
       if(res.status === 'success') {
         UI.showToast("保存が完了しました");
-        await Controller.init(res.id); 
+        await Controller.init(res.id, { keepPrefetch: true, dropIds: [res.id, payload.rowId] }); 
       } else {
         throw new Error(res.message);
       }
@@ -6165,9 +6418,9 @@ const Controller = {
       if(res.status === 'success') {
         UI.showToast("ニュースを保存しました");
         
-        const newsRes = await API.getNewsData();
-        State.newsData = newsRes;
-        UI.renderNewsListOnly(newsRes);
+        const newsRes = await API.getNewsList();
+        State.newsData = Array.isArray(newsRes) ? newsRes : [];
+        UI.renderNewsListOnly(State.newsData);
         
         const savedNewsId = parseInt(res.id, 10);
         const newsItem = State.newsData.find(n => n.rowId === savedNewsId);

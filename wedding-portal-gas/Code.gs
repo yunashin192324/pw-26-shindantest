@@ -47,18 +47,21 @@ function parseJsonSafe_(jsonStr) {
 // ==========================================
 // ★ 超速キャッシュ管理
 // ==========================================
-function getCacheVer_() {
+// キャッシュの世代番号。プラン(初期データ・検索)とニュースで分けて、片方の保存でもう片方のキャッシュが消えないようにする
+const CACHE_VER_KEYS = { PLAN: 'DATA_CACHE_VER', NEWS: 'NEWS_CACHE_VER' };
+function getCacheVer_(kind) {
+  const key = CACHE_VER_KEYS[kind || 'PLAN'];
   const cache = CacheService.getScriptCache();
-  let ver = cache.get('DATA_CACHE_VER');
+  let ver = cache.get(key);
   if (!ver) {
     ver = new Date().getTime().toString();
-    cache.put('DATA_CACHE_VER', ver, 21600); 
+    cache.put(key, ver, 21600); 
   }
   return ver;
 }
 
-function bumpCache_() {
-  CacheService.getScriptCache().put('DATA_CACHE_VER', new Date().getTime().toString(), 21600);
+function bumpCache_(kind) {
+  CacheService.getScriptCache().put(CACHE_VER_KEYS[kind || 'PLAN'], new Date().getTime().toString(), 21600);
 }
 
 // ★高速化: 分割キャッシュは putAll / getAll で1回の呼び出しにまとめて読み書きする。
@@ -126,6 +129,27 @@ function checkAdmin_(email) {
   } catch (e) { return false; }
 }
 
+// 一括処理の間はバックアップをためておき、最後に1回で書き込む(1行ずつ書くとAPI呼び出しが数百回になり遅い・時間切れになる)
+let BACKUP_BUF_ = null;
+function beginBackupBatch_() { if (!BACKUP_BUF_) BACKUP_BUF_ = []; }
+function flushBackups_() {
+  const buf = BACKUP_BUF_; BACKUP_BUF_ = null;
+  if (!buf || !buf.length) return;
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sheet = ss.getSheetByName(CONFIG.SHEET_BACKUP);
+    if (!sheet) { sheet = ss.insertSheet(CONFIG.SHEET_BACKUP); sheet.appendRow(["タイムスタンプ", "ユーザー", "アクション", "対象行", "データ..."]); }
+    const width = Math.max.apply(null, buf.map(r => r.length));
+    const rows = buf.map(r => r.concat(new Array(width - r.length).fill('')));
+    if (sheet.getMaxColumns() < width) sheet.insertColumnsAfter(sheet.getMaxColumns(), width - sheet.getMaxColumns());
+    const next = sheet.getLastRow() + 1;
+    if (next + rows.length - 1 > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), next + rows.length - 1 - sheet.getMaxRows());
+    const range = sheet.getRange(next, 1, rows.length, width);
+    range.setNumberFormat('@');
+    range.setValues(rows);
+  } catch (e) { console.log('flushBackups_: ' + e.message); }
+}
+
 function backupData_(action, targetRow, dataArray) {
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -137,7 +161,8 @@ function backupData_(action, targetRow, dataArray) {
     const user = Session.getActiveUser().getEmail();
     const timestamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy/MM/dd HH:mm:ss");
     // appendRow だと「=」で始まる値が数式として入るので、文字列書式で書き込む
-    const row = [timestamp, user, action, targetRow].concat((dataArray || []).map(v => (v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy/MM/dd HH:mm:ss") : (v == null ? '' : String(v)))));
+    const row = [timestamp, user, action, String(targetRow)].concat((dataArray || []).map(v => (v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy/MM/dd HH:mm:ss") : (v == null ? '' : String(v)))));
+    if (BACKUP_BUF_) { BACKUP_BUF_.push(row); return; }
     if (sheet.getMaxColumns() < row.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), row.length - sheet.getMaxColumns());
     const next = sheet.getLastRow() + 1;
     if (next > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), next - sheet.getMaxRows());
@@ -153,11 +178,9 @@ function updatePresence() {
 
   const cache = CacheService.getScriptCache();
   const CACHE_KEY = 'ACTIVE_ADMINS';
-  const lock = LockService.getScriptLock();
-  
   let activeAdmins = {};
   
-  if (lock.tryLock(2000)) {
+  {
     try {
       const cachedData = cache.get(CACHE_KEY);
       if (cachedData) {
@@ -175,8 +198,6 @@ function updatePresence() {
       
       cache.put(CACHE_KEY, JSON.stringify(activeAdmins), 60); 
     } catch(e) {
-    } finally {
-      lock.releaseLock();
     }
   }
   return Object.keys(activeAdmins);
@@ -468,10 +489,16 @@ function warmSearchIndex() {
   try {
     const isAdmin = checkAdmin_(Session.getActiveUser().getEmail().toLowerCase() || "unknown");
     try { pruneBackups_(); } catch (e) { console.log('pruneBackups_: ' + e.message); }
-    const key = (isAdmin ? 'HEAVY2_ADMIN_' : 'HEAVY2_USER_') + getCacheVer_();
-    if (CacheService.getScriptCache().get(key)) return { status: "success", warm: true };
-    getSearchIndex_(isAdmin);
-    return { status: "success", warm: false };
+    const cache = CacheService.getScriptCache();
+    const targets = isAdmin ? [true, false] : [false];
+    let warm = true;
+    targets.forEach(adm => {
+      const key = (adm ? 'HEAVY2_ADMIN_' : 'HEAVY2_USER_') + getCacheVer_();
+      if (cache.get(key)) return;
+      warm = false;
+      getSearchIndex_(adm);
+    });
+    return { status: "success", warm: warm };
   } catch (e) {
     return { status: "error", message: e.message };
   }
@@ -729,6 +756,7 @@ function bulkUpdatePlans(updates) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) throw new Error("System is busy.");
   try {
+    beginBackupBatch_();
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
     const lastRow = sheet.getLastRow();
     const timestamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy/MM/dd HH:mm:ss");
@@ -762,14 +790,14 @@ function bulkUpdatePlans(updates) {
     SpreadsheetApp.flush();
     bumpCache_();
     return { status: "success" };
-  } finally { lock.releaseLock(); }
+  } finally { flushBackups_(); lock.releaseLock(); }
 }
 
 function getNewsData() {
   const userEmail = Session.getActiveUser().getEmail().toLowerCase() || "unknown";
   const isAdmin = checkAdmin_(userEmail);
   
-  const cacheVer = getCacheVer_();
+  const cacheVer = getCacheVer_('NEWS');
   const cacheKey = isAdmin ? `NEWS_ADMIN_${cacheVer}` : `NEWS_USER_${cacheVer}`;
   const cachedData = getLargeCache_(cacheKey);
   if (cachedData) return cachedData;
@@ -833,6 +861,30 @@ function getNewsData() {
   return newsList;
 }
 
+// ★起動を速くするため、一覧には本文(HTML)を送らず、検索用のただの文字だけを送る。本文は開いた時に getNewsContent で取る
+function getNewsList() {
+  const isAdmin = checkAdmin_(Session.getActiveUser().getEmail().toLowerCase() || "unknown");
+  const key = (isAdmin ? 'NEWSL_ADMIN_' : 'NEWSL_USER_') + getCacheVer_('NEWS');
+  const hit = getLargeCache_(key);
+  if (hit) return hit;
+  const full = getNewsData();
+  const list = (Array.isArray(full) ? full : []).map(n => ({
+    rowId: n.rowId, date: n.date, area: n.area, title: n.title, is_important: n.is_important, is_draft: n.is_draft,
+    text: String(n.content || '').replace(/data:[^"'\s)]+/g, ' ').replace(/<[^>]*>/g, ' ')
+      .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ').trim().slice(0, 3000)
+  }));
+  putLargeCache_(key, list);
+  return list;
+}
+
+function getNewsContent(rowId) {
+  const full = getNewsData();
+  const item = (Array.isArray(full) ? full : []).find(n => String(n.rowId) === String(rowId));
+  if (!item) return { status: "error", message: "このお知らせは見つからないか、非公開に設定されています。" };
+  return { status: "success", rowId: item.rowId, content: item.content };
+}
+
 function saveNewsData(payload) {
   if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
   const lock = LockService.getScriptLock();
@@ -876,7 +928,7 @@ function saveNewsData(payload) {
       savedId = nextRow;
     }
     SpreadsheetApp.flush(); 
-    bumpCache_(); 
+    bumpCache_('NEWS'); 
     return { status: "success", id: savedId };
   } finally { lock.releaseLock(); }
 }
@@ -893,7 +945,7 @@ function deleteNewsData(rowIndex) {
     backupData_('NEWS_DELETE', rowNum, sheet.getRange(rowNum, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0]);
     sheet.getRange(rowNum, 1, 1, sheet.getLastColumn()).clearContent(); // 修正: 7列固定を建て末列までクリア
     SpreadsheetApp.flush(); 
-    bumpCache_(); 
+    bumpCache_('NEWS'); 
     return { status: "success" };
   } finally { lock.releaseLock(); }
 }
@@ -1142,6 +1194,7 @@ function applyLegacySync(items) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw new Error("System is busy.");
   try {
+    beginBackupBatch_();
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
     let updated = 0, added = 0;
     const skipped = [];
@@ -1181,7 +1234,7 @@ function applyLegacySync(items) {
     SpreadsheetApp.flush();
     bumpCache_();
     return { status: "success", updated: updated, added: added, skipped: skipped };
-  } finally { lock.releaseLock(); }
+  } finally { flushBackups_(); lock.releaseLock(); }
 }
 
 /** 新しく出てきたAGTコード・エリアだけをマスタに追加(既存の行は変更しない) */
@@ -1382,6 +1435,7 @@ function moveFolder_(cat, from, to) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw new Error("System is busy.");
   try {
+    beginBackupBatch_();
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
     const last = sheet.getLastRow();
     if (last < 2) return { status: "success", moved: 0 };
@@ -1403,7 +1457,7 @@ function moveFolder_(cat, from, to) {
     SpreadsheetApp.flush();
     bumpCache_();
     return { status: "success", moved: moved };
-  } finally { lock.releaseLock(); }
+  } finally { flushBackups_(); lock.releaseLock(); }
 }
 
 /**
@@ -1431,6 +1485,7 @@ function renameFolder(path, newName) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw new Error("System is busy.");
   try {
+    beginBackupBatch_();
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
     const last = sheet.getLastRow();
     if (last < 2) return { status: "success", moved: 0 };
@@ -1465,7 +1520,7 @@ function renameFolder(path, newName) {
     SpreadsheetApp.flush();
     bumpCache_();
     return { status: "success", moved: moved };
-  } finally { lock.releaseLock(); }
+  } finally { flushBackups_(); lock.releaseLock(); }
 }
 
 // 並び順シートの名前を付け替える(親の並びの中の名前と、配下のフォルダの「親のパス」)
@@ -1495,6 +1550,153 @@ function renameTreeOrder_(path, to) {
   range.setNumberFormat('@');
   range.setValues(rows);
   CacheService.getScriptCache().remove(TREE_ORDER_CACHE_KEY);
+}
+
+// ==========================================
+// ★バックアップの閲覧・復元(管理者)
+//   バックアップシート: A=日時 B=ユーザー C=操作 D=対象行 E〜=その時の行(プランならシート1のA列〜、ニュースならニュースのA列〜)
+// ==========================================
+const BACKUP_PLAN_ACTIONS = { SAVE: 1, DELETE: 1, BULK_UPDATE: 1, LEGACY_SYNC: 1, MERGE_FOLDER: 1, RENAME_FOLDER: 1, MERGE_KEEP: 1, MERGE_DROP: 1, LINK_REPLACE: 1, RESTORE_BEFORE: 1 };
+const BACKUP_NEWS_ACTIONS = { NEWS_SAVE: 1, NEWS_DELETE: 1, NEWS_RESTORE_BEFORE: 1 };
+function backupKind_(action) {
+  if (BACKUP_PLAN_ACTIONS[action]) return 'plan';
+  if (BACKUP_NEWS_ACTIONS[action]) return 'news';
+  return '';
+}
+function cellStr_(v) {
+  return v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy/MM/dd HH:mm:ss") : (v == null ? '' : String(v));
+}
+
+/** 一覧(新しい順)。opts: { q: 文字(タイトル・操作・ユーザー), row: 対象行, before: このバックアップ行より古いもの, limit } */
+function getBackups(opts) {
+  if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  opts = opts || {};
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_BACKUP);
+  if (!sheet || sheet.getLastRow() < 2) return { status: "success", items: [], more: false };
+  const last = sheet.getLastRow();
+  const limit = Math.min(Math.max(parseInt(opts.limit, 10) || 50, 1), 200);
+  const q = String(opts.q || '').trim().toLowerCase();
+  const rowF = String(opts.row || '').trim();
+  const before = Math.min(parseInt(opts.before, 10) || (last + 1), last + 1);
+  const items = [];
+  let end = before - 1, more = false;
+  const BLOCK = 2000;
+  while (end >= 2 && items.length < limit) {
+    const start = Math.max(2, end - BLOCK + 1);
+    // 先頭9列だけ読む(日時・ユーザー・操作・行・その時の行の A〜E列)。本文は読まない
+    const vals = sheet.getRange(start, 1, end - start + 1, 9).getValues();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      const r = vals[i], bRow = start + i;
+      const action = cellStr_(r[2]).trim();
+      const kind = backupKind_(action);
+      const title = kind === 'news' ? cellStr_(r[7]) : cellStr_(r[8]);
+      const item = { bRow: bRow, ts: cellStr_(r[0]), user: cellStr_(r[1]), action: action, target: cellStr_(r[3]), kind: kind,
+        title: title, path: kind === 'plan' ? [r[7], r[4]].map(cellStr_).filter(Boolean).join(' ＞ ') : (kind === 'news' ? cellStr_(r[6]) : '') };
+      if (rowF && item.target !== rowF) continue;
+      if (q && (item.title + ' ' + item.action + ' ' + item.user + ' ' + item.path).toLowerCase().indexOf(q) === -1) continue;
+      if (items.length >= limit) { more = true; break; }
+      items.push(item);
+    }
+    end = start - 1;
+  }
+  if (!more && end >= 2) more = true;
+  return { status: "success", items: items, more: more, next: items.length ? items[items.length - 1].bRow : 0 };
+}
+
+function readBackupRow_(bRow) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_BACKUP);
+  const n = parseInt(bRow, 10);
+  if (!sheet || isNaN(n) || n < 2 || n > sheet.getLastRow()) throw new Error("バックアップが見つかりません");
+  const r = sheet.getRange(n, 1, 1, Math.max(sheet.getLastColumn(), 5)).getValues()[0].map(cellStr_);
+  let data = r.slice(4);
+  while (data.length && data[data.length - 1] === '') data.pop();
+  return { ts: r[0], user: r[1], action: r[2].trim(), target: r[3].trim(), kind: backupKind_(r[2].trim()), data: data };
+}
+
+function recordFromRow_(row) {
+  for (const start of JSON_STARTS) {
+    if (String(row[start] || '').trim().startsWith('{')) {
+      const rec = parseJsonSafe_(row.slice(start).join(''));
+      if (rec) { overlayMeta_(rec, row, start); delete rec.status; delete rec.rowId; return rec; }
+    }
+  }
+  return null;
+}
+
+/** 1件の中身と、今の行との比較用データ */
+function getBackupDetail(bRow) {
+  if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  try {
+    const b = readBackupRow_(bRow);
+    const out = { status: "success", bRow: parseInt(bRow, 10), ts: b.ts, user: b.user, action: b.action, target: b.target, kind: b.kind };
+    const tRow = parseInt(b.target, 10);
+    if (b.kind === 'plan') {
+      out.record = recordFromRow_(b.data);
+      if (!out.record) return { status: "error", message: "このバックアップは中身を読めませんでした" };
+      const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
+      if (!isNaN(tRow) && tRow >= 2 && tRow <= sheet.getLastRow()) {
+        const cur = sheet.getRange(tRow, 1, 1, Math.max(sheet.getLastColumn(), 11)).getValues()[0];
+        out.current = recordFromRow_(cur);
+        out.currentTitle = String(cur[4] || '').trim();
+      }
+    } else if (b.kind === 'news') {
+      const flag = (v) => v === 'true' || v === 'false';
+      const from = flag(b.data[4]) ? (flag(b.data[5]) ? 6 : 5) : 4;   // getNewsData と同じ列の見方(古い形式にも対応)
+      out.news = { date: b.data[1] || '', area: b.data[2] || '', title: b.data[3] || '', content: b.data.slice(from).join('') };
+      const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_NEWS);
+      if (sheet && !isNaN(tRow) && tRow >= 2 && tRow <= sheet.getLastRow()) out.currentTitle = String(sheet.getRange(tRow, 4).getValue() || '').trim();
+    } else {
+      return { status: "error", message: "この操作の記録は復元の対象外です（" + b.action + "）" };
+    }
+    return out;
+  } catch (e) { return { status: "error", message: e.message }; }
+}
+
+/**
+ * 復元。mode='same': 元の行に戻す(今そのタイトルが違えば止めて確認を求める) / 'overwrite': タイトルが違っても元の行に戻す
+ *       (タイトルを変えた編集を戻す時など) / 'new': 新しい行として追加
+ * 戻す前の今の行もバックアップに残す(RESTORE_BEFORE / NEWS_RESTORE_BEFORE)ので、復元もやり直せる
+ */
+function restoreBackup(bRow, mode) {
+  if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error("System is busy.");
+  try {
+    const b = readBackupRow_(bRow);
+    if (b.kind !== 'plan' && b.kind !== 'news') return { status: "error", message: "この操作の記録は復元できません（" + b.action + "）" };
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(b.kind === 'plan' ? CONFIG.SHEET_MAIN : CONFIG.SHEET_NEWS);
+    const titleIdx = b.kind === 'plan' ? 4 : 3;
+    const bTitle = String(b.data[titleIdx] || '').trim();
+    if (b.kind === 'plan' && !recordFromRow_(b.data)) return { status: "error", message: "このバックアップは中身を読めませんでした" };
+    let row = parseInt(b.target, 10);
+    const values = b.data.slice();
+    if (b.kind === 'plan') values[8] = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy/MM/dd HH:mm:ss");   // 復元も「更新」として記録
+    if (mode !== 'new') {
+      if (isNaN(row) || row < 2) return { status: "error", message: "元の行が分からないため、新しい行として復元してください" };
+      if (row <= sheet.getLastRow()) {
+        const lastCol = Math.max(sheet.getLastColumn(), 1);
+        const cur = sheet.getRange(row, 1, 1, lastCol).getValues()[0];
+        const curTitle = String(cur[titleIdx] || '').trim();
+        if (curTitle && curTitle !== bTitle && mode !== 'overwrite') {
+          return { status: "conflict", message: `${row}行目には今「${curTitle}」が入っています。上書きせず、新しい行として復元してください。`, currentTitle: curTitle };
+        }
+        backupData_(b.kind === 'plan' ? 'RESTORE_BEFORE' : 'NEWS_RESTORE_BEFORE', row, cur);
+        sheet.getRange(row, 1, 1, lastCol).clearContent();
+      }
+    } else {
+      row = sheet.getLastRow() + 1;
+    }
+    if (b.kind === 'news') values[0] = String(row);
+    if (sheet.getMaxColumns() < values.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), values.length - sheet.getMaxColumns());
+    if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), row - sheet.getMaxRows());
+    const range = sheet.getRange(row, 1, 1, values.length);
+    range.setNumberFormat('@');
+    range.setValues([values]);
+    SpreadsheetApp.flush();
+    bumpCache_(b.kind === 'news' ? 'NEWS' : 'PLAN');
+    return { status: "success", kind: b.kind, row: row, title: bTitle };
+  } finally { lock.releaseLock(); }
 }
 
 /** プランの統合: merged の内容を keepId の行に保存し、dropId の行を削除する(両方バックアップ) */
@@ -1775,6 +1977,7 @@ function applyOldSheetLinks() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw new Error("System is busy.");
   try {
+    beginBackupBatch_();
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
     const map = getLinkMap_();
     const base = ScriptApp.getService().getUrl();
@@ -1792,7 +1995,7 @@ function applyOldSheetLinks() {
     SpreadsheetApp.flush();
     bumpCache_();
     return { status: "success", replaced: replaced, pages: pages };
-  } finally { lock.releaseLock(); }
+  } finally { flushBackups_(); lock.releaseLock(); }
 }
 
 // ==========================================
