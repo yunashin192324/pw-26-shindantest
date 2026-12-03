@@ -4448,7 +4448,7 @@ const CMS = {
     let html = `      <div class="quick-access-panel">         <div class="qa-header"><i class="bi bi-lightning-charge"></i> 主要エリア クイックアクセス</div>         <div class="qa-tile-list">    `;
 
     areas.forEach(area => {
-      html += `        <div class="qa-tile" onclick="document.getElementById('search-plans').value='${area.keyword}'; Controller.searchPlans('${area.keyword}')">           <div class="qa-tile-en">${area.en}</div>           <div class="qa-tile-ja">${area.name}</div>         </div>      `;
+      html += `        <div class="qa-tile" data-q="${escH(area.keyword)}" onclick="UI.searchFor(this.dataset.q)">           <div class="qa-tile-en">${area.en}</div>           <div class="qa-tile-ja">${area.name}</div>         </div>      `;
     });
 
     html += `</div></div>`;
@@ -4689,6 +4689,13 @@ const CMS = {
     }
   },
 
+  // タグ・パンくずなどを押した時の検索(名前に ' などが入っていても壊れないよう、値は data-q から受け取る)
+  searchFor: (q) => {
+    const box = document.getElementById('search-plans');
+    if (box) box.value = q;
+    Controller.searchPlans(q);
+  },
+
   // ★その他(提携サービス)フォーマットの表示
   renderOtherBasic: (data, iframeHtml, linksHtml) => {
     const has = (x) => x && String(x).trim() && String(x).trim() !== '<p><br></p>';
@@ -4778,7 +4785,7 @@ const CMS = {
     const pathArr = [data.cat, data.area, data.country, data.city].filter(Boolean);
     
     const breadcrumbHtml = pathArr.map(p => 
-      `<span class="breadcrumb-link" onclick="document.getElementById('search-plans').value='${p}'; Controller.searchPlans('${p}')">${p}</span>`
+      `<span class="breadcrumb-link" data-q="${escH(p)}" onclick="UI.searchFor(this.dataset.q)">${escH(p)}</span>`
     ).join('<span class="breadcrumb-separator"><i class="bi bi-chevron-right"></i></span>');
     document.getElementById('d-path').innerHTML = breadcrumbHtml;
     
@@ -4800,7 +4807,7 @@ const CMS = {
     const tagsDiv = document.getElementById('d-tags');
     if (data.tags) {
        const tagArr = data.tags.split(',').map(t => t.trim()).filter(Boolean);
-       tagsDiv.innerHTML = tagArr.map(t => `<span class="hashtag-btn" onclick="document.getElementById('search-plans').value='${t}'; Controller.searchPlans('${t}')">#${t}</span>`).join('');
+       tagsDiv.innerHTML = tagArr.map(t => `<span class="hashtag-btn" data-q="${escH(t)}" onclick="UI.searchFor(this.dataset.q)">#${escH(t)}</span>`).join('');
     } else {
        tagsDiv.innerHTML = '';
     }
@@ -5406,7 +5413,23 @@ const CMS = {
       document.getElementById('f-area-text').value = data?.area || '';
     }
     
-    editor.root.innerHTML = data?.notice || '';
+    // 一覧・比較表などの表はエディタ(Quill)が扱えず、保存すると表が崩れるので、本文は触らずに残す
+    State.cmsKeepNotice = (mode !== 'new' && data && /<table/i.test(String(data.notice || ''))) ? data.notice : null;
+    const edWrap = document.getElementById('editor-container');
+    let keepNote = document.getElementById('cms-keep-notice');
+    if (!keepNote) {
+      keepNote = document.createElement('div');
+      keepNote.id = 'cms-keep-notice';
+      keepNote.className = 'o-hint';
+      keepNote.style.cssText = 'background:#fff8e6; color:#7a5a00; border:1px solid #f3d38f;';
+      edWrap.parentElement.insertBefore(keepNote, edWrap);
+    }
+    keepNote.innerHTML = '<i class="bi bi-table"></i> このページの本文は表（一覧・比較表）のため、ここでは編集できません。タイトル・公開設定・リンクなどは変更できます（本文はそのまま保存されます）。表の中身を直す場合は、旧スプレッドシートを直して「旧商説から更新」で取り込んでください。';
+    keepNote.classList.toggle('hidden', !State.cmsKeepNotice);
+    edWrap.classList.toggle('hidden', !!State.cmsKeepNotice);
+    const edToolbar = edWrap.previousElementSibling && edWrap.previousElementSibling.classList.contains('ql-toolbar') ? edWrap.previousElementSibling : null;
+    if (edToolbar) edToolbar.classList.toggle('hidden', !!State.cmsKeepNotice);
+    editor.root.innerHTML = State.cmsKeepNotice ? '' : (data?.notice || '');
     
     UI.processLazyImages(document.getElementById('editor-container'));
 
@@ -5878,7 +5901,7 @@ const Controller = {
       city: isSimplified ? "" : document.getElementById('f-city').value,
       title: document.getElementById('f-title').value,
       sheet_embed: document.getElementById('f-sheet_embed') ? document.getElementById('f-sheet_embed').value : "",
-      notice: editor.root.innerHTML,
+      notice: State.cmsKeepNotice || editor.root.innerHTML,
       sch: isSimplified ? "" : JSON.stringify(CMS.getSchData()),
       qa: isSimplified ? "" : JSON.stringify(CMS.getQaData()),
       url: JSON.stringify(CMS.getUrlData()),

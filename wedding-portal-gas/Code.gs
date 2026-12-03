@@ -381,7 +381,9 @@ function getSearchIndex_(isAdmin) {
         const col = String(row[chunkIdx] || "").trim();
         return col.startsWith("{") ? parseJsonSafe_(row.slice(chunkIdx).join("")) : null;
       };
-      let record = checkChunk(11) || checkChunk(10) || checkChunk(8) || checkChunk(7) || checkChunk(5);
+      let record = checkChunk(11);
+      if (record) overlayMeta_(record, row);
+      else record = checkChunk(10) || checkChunk(8) || checkChunk(7) || checkChunk(5);
       if (!record) {
         record = SCHEMA_MAP.reduce((acc, key, i) => {
           if (key && row[i] !== undefined) acc[key] = row[i];
@@ -479,13 +481,27 @@ function readPlanRow_(sheet, maxCols, rowNum, preRead) {
     }
     return null;
   };
-  let record = checkChunk(11) || checkChunk(10) || checkChunk(8) || checkChunk(7) || checkChunk(5);
+  let record = checkChunk(11);
+  if (record) overlayMeta_(record, rowData);
+  else record = checkChunk(10) || checkChunk(8) || checkChunk(7) || checkChunk(5);
   if (!record) {
     record = SCHEMA_MAP.reduce((acc, key, i) => {
       if (key && key !== 'rowId' && rowData[i] !== undefined) acc[key] = rowData[i];
       return acc;
     }, { status: "success", rowId: rowNum });
   }
+  return record;
+}
+
+// 一括変更(年度・期・公開設定・タグ)は左側の列だけを書き換えるので、本文(JSON)より左側の列を正とする
+//   これをしないと、一括で非公開にしても本文側が「公開」のままで、リンクから閲覧できてしまう
+function overlayMeta_(record, row) {
+  if (!String(row[4] || '').trim()) return record;
+  const str = (v) => (v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy') : String(v == null ? '' : v)).trim();
+  record.season_year = str(row[5]);
+  record.season_type = str(row[6]);
+  record.is_draft = str(row[7]) === 'true' ? 'true' : 'false';
+  record.tags = str(row[9]);
   return record;
 }
 
