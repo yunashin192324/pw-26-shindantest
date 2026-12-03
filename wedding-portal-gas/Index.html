@@ -945,7 +945,9 @@
 <script>
 /*
  * 旧商説スプレッドシート(xlsx) → 新ポータル形式 変換ロジック
- * migration/convert_legacy.py と同じ結果になるよう移植したもの。
+ * migration/convert_legacy.py と同じ結果になるよう移植したもの(旧商説268タブで一致を確認済み)。
+ * ※最初の一括移行のあとに足した「その他」フォーマット・Feelの振り分け・OKA などはこちら(JS版)だけにある。
+ *   ポータルの「旧商説から更新」で使うのはこのJS版なので、今後の取り込みはこちらが正。
  * ブラウザ(ポータルの「旧商説から更新」)とNode(検証用)の両方で動く。
  * 依存: SheetJS(XLSX) — readWorkbook() に渡す。
  */
@@ -1803,8 +1805,10 @@
     const wideRows = Array.from(perRow.values()).filter(n => n >= 4).length;
     const totRows = perRow.size;
     const looksLikePlan = contentCat !== null || (allText.includes('催行会社') && (allText.includes('予約') || allText.includes('空き')));
-    const isList = !looksLikePlan || (['一覧', '比較', '早見表'].some(k => tab.includes(k)) && wideRows / Math.max(totRows, 1) > 0.2);
+    let isList = !looksLikePlan || (['一覧', '比較', '早見表'].some(k => tab.includes(k)) && wideRows / Math.max(totRows, 1) > 0.2);
     if (cat === null && !isList) cat = contentCat;
+    // フォト／挙式のどちらとも決められないタブは、黙って捨てずに「お役立ち情報」の表として取り込む(あとで移動・編集できる)
+    if (cat === null && !isList) isList = true;
 
     const payload = {};
     for (const k of ['area', 'country', 'city', 'cat', 'title', 'notice', 'co', 'sheet_embed', 'sch', 'qa',
@@ -2904,12 +2908,12 @@ const MergeTool = {
     h += `<div class="ls-sec" style="color:var(--c-primary);"><i class="bi bi-folder-symlink"></i> フォルダの統合</div>`;
     h += sug.length ? sug.map(([cat, a, b]) => `<div class="ls-row" style="align-items:center; flex-wrap:wrap;">
         <div style="flex:1; min-width:220px;"><b>${esc(cat)}</b>：「${esc(a)}」(${F[cat][a]}件) と 「${esc(b)}」(${F[cat][b]}件)</div>
-        <button class="btn-outline btn-sm" onclick="MergeTool.folder('${esc(cat)}', '${esc(b)}', '${esc(a)}')">「${esc(a)}」にまとめる</button>
-        <button class="btn-outline btn-sm" onclick="MergeTool.folder('${esc(cat)}', '${esc(a)}', '${esc(b)}')">「${esc(b)}」にまとめる</button></div>`).join('')
+        <button class="btn-outline btn-sm" data-c="${esc(cat)}" data-f="${esc(b)}" data-t="${esc(a)}" onclick="MergeTool.folder(this.dataset.c, this.dataset.f, this.dataset.t)">「${esc(a)}」にまとめる</button>
+        <button class="btn-outline btn-sm" data-c="${esc(cat)}" data-f="${esc(a)}" data-t="${esc(b)}" onclick="MergeTool.folder(this.dataset.c, this.dataset.f, this.dataset.t)">「${esc(b)}」にまとめる</button></div>`).join('')
       : (ren.length ? '' : `<div class="ls-meta" style="margin-bottom:8px;">名前の似ているフォルダは見つかりませんでした。</div>`);
     h += ren.map(([cat, n, base]) => `<div class="ls-row" style="align-items:center; flex-wrap:wrap;">
         <div style="flex:1; min-width:220px;"><b>${esc(cat)}</b>：「${esc(n)}」(${F[cat][n]}件) を「${esc(base)}」フォルダに入れる</div>
-        <button class="btn-primary btn-sm" onclick="MergeTool.folder('${esc(cat)}', '${esc(n)}', '${esc(base)}')">「${esc(base)}」に入れる</button></div>`).join('');
+        <button class="btn-primary btn-sm" data-c="${esc(cat)}" data-f="${esc(n)}" data-t="${esc(base)}" onclick="MergeTool.folder(this.dataset.c, this.dataset.f, this.dataset.t)">「${esc(base)}」に入れる</button></div>`).join('');
     h += `<div class="ls-row" style="align-items:center; flex-wrap:wrap; background:#f8f9fa;">
         <span style="font-weight:bold;">手動で：</span>
         <select id="mg-cat" class="form-control" style="max-width:150px;" onchange="MergeTool.fillFrom()">${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>
@@ -3168,7 +3172,8 @@ const Compare = {
     const plan = State.allPlans.find(p => p.id === planId) || State.currentPlan;
     if(!plan) return;
     
-    const idx = Compare.items.findIndex(p => p.id === planId);
+    const same = (p) => Number(p.id !== undefined ? p.id : p.rowId) === Number(planId);
+    const idx = Compare.items.findIndex(same);
     if (idx > -1) {
       Compare.items.splice(idx, 1);
       UI.showToast("比較トレイから外しました", "error");
@@ -3186,7 +3191,7 @@ const Compare = {
   updateBtn: (planId) => {
     const btn = document.getElementById('btn-compare');
     if(!btn) return;
-    const isAdded = Compare.items.some(p => p.id === planId);
+    const isAdded = Compare.items.some(p => Number(p.id !== undefined ? p.id : p.rowId) === Number(planId));
     if(isAdded) {
       btn.innerHTML = `<i class="bi bi-clipboard-check-fill"></i> 比較から外す`;
       btn.classList.add('btn-success');
@@ -3515,16 +3520,23 @@ const LegacySync = {
         ? `同じファイルが複数選ばれていたため、${entries.length - latest.size}個は除外し、番号の大きい（新しくダウンロードした）方を使いました。` : '';
       entries = Array.from(latest.values()).map(x => x.e);
       const results = [];
+      const skippedFiles = [];
       for (let i = 0; i < entries.length; i++) {
         LegacySync.status(`変換中… ${i + 1} / ${entries.length} ファイル`);
         await new Promise(r => setTimeout(r, 0));
-        const models = LegacyConverter.readWorkbook(entries[i].buf, XLSX);
+        // 壊れたファイルやExcelの一時ファイル(~$で始まる)が混ざっていても、他のファイルは取り込めるようにする
+        if (/^~\$/.test(entries[i].base)) { skippedFiles.push(entries[i].base + '（Excelの一時ファイル）'); continue; }
+        let models;
+        try { models = LegacyConverter.readWorkbook(entries[i].buf, XLSX); }
+        catch (e) { skippedFiles.push(entries[i].base + '（読み込めませんでした）'); continue; }
         for (const m of models) {
           if (!m.cells.length) continue;
           const [book, tab] = LegacyConverter.bookAndTab(entries[i].base, m.sheetName, models.length);
-          results.push(LegacyConverter.convertSheet(m, book, tab));
+          try { results.push(LegacyConverter.convertSheet(m, book, tab)); }
+          catch (e) { skippedFiles.push(book + ' ／ ' + tab + '（変換できませんでした）'); }
         }
       }
+      if (skippedFiles.length) LegacySync.dupNote = (LegacySync.dupNote ? LegacySync.dupNote + ' ' : '') + '次は取り込めなかったため飛ばしました：' + skippedFiles.join('、');
       LegacyConverter.finalize(results);
       LegacySync.results = results;
       LegacySync.status('ポータルの今の内容と照合中…');
@@ -3677,12 +3689,14 @@ const LegacySync = {
 };
 
 const FavRecent = {
-  favs: JSON.parse(localStorage.getItem('favs') || '[]'),
-  recents: JSON.parse(localStorage.getItem('recents') || '[]'),
+  favs: (() => { try { const a = JSON.parse(localStorage.getItem('favs') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } })(),
+  recents: (() => { try { const a = JSON.parse(localStorage.getItem('recents') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } })(),
 
   save: () => {
-    localStorage.setItem('favs', JSON.stringify(FavRecent.favs));
-    localStorage.setItem('recents', JSON.stringify(FavRecent.recents));
+    try {
+      localStorage.setItem('favs', JSON.stringify(FavRecent.favs));
+      localStorage.setItem('recents', JSON.stringify(FavRecent.recents));
+    } catch (e) { /* 保存できない環境(プライベートモード等)でも動くように */ }
     FavRecent.renderSidebar();
   },
   addRecent: (plan) => {
@@ -3735,14 +3749,14 @@ const FavRecent = {
     
     if (FavRecent.favs.length > 0) {
       favDiv.classList.remove('hidden');
-      document.getElementById('fav-list').innerHTML = FavRecent.favs.map(p => `<div class="sidebar-item" onclick="Controller.loadDetail(${p.id})"><i class="bi bi-star-fill"></i> <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;" title="${p.title}">${p.title}</span></div>`).join('');
+      document.getElementById('fav-list').innerHTML = FavRecent.favs.map(p => `<div class="sidebar-item" onclick="Controller.loadDetail(${Number(p.id) || 0})"><i class="bi bi-star-fill"></i> <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;" title="${escH(p.title)}">${escH(p.title)}</span></div>`).join('');
     } else {
       favDiv.classList.add('hidden');
     }
 
     if (FavRecent.recents.length > 0) {
       recDiv.classList.remove('hidden');
-      document.getElementById('recent-list').innerHTML = FavRecent.recents.map(p => `<div class="sidebar-item" onclick="Controller.loadDetail(${p.id})"><i class="bi bi-clock-history" style="color:var(--c-sub);"></i> <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;" title="${p.title}">${p.title}</span></div>`).join('');
+      document.getElementById('recent-list').innerHTML = FavRecent.recents.map(p => `<div class="sidebar-item" onclick="Controller.loadDetail(${Number(p.id) || 0})"><i class="bi bi-clock-history" style="color:var(--c-sub);"></i> <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;" title="${escH(p.title)}">${escH(p.title)}</span></div>`).join('');
     } else {
       recDiv.classList.add('hidden');
     }
@@ -3857,14 +3871,14 @@ const CMS = {
     (data.items || []).forEach(item => {
       itemsHtml += `
         <div class="dynamic-item sch-item">
-          <input type="text" class="form-control i-time" style="flex: 0 0 100px;" placeholder="時間" value="${item.t || ''}">
-          <input type="text" class="form-control i-text" placeholder="内容" value="${item.x || ''}">
+          <input type="text" class="form-control i-time" style="flex: 0 0 100px;" placeholder="時間" value="${escH(item.t || '')}">
+          <input type="text" class="form-control i-text" placeholder="内容" value="${escH(item.x || '')}">
           <button type="button" class="btn-outline btn-sm" onclick="this.parentElement.remove()">×</button>
         </div>`;
     });
     div.innerHTML = `
       <div style="display:flex; gap:10px; margin-bottom:10px;">
-        <input type="text" class="form-control b-title" placeholder="場所・プラン名" value="${data.title || ''}" style="font-weight:bold;">
+        <input type="text" class="form-control b-title" placeholder="場所・プラン名" value="${escH(data.title || '')}" style="font-weight:bold;">
         <button type="button" class="btn-outline btn-sm" onclick="document.getElementById('${blockId}').remove()">ブロック削除</button>
       </div>
       <div class="sch-items-wrap">${itemsHtml}</div>
@@ -3898,12 +3912,12 @@ const CMS = {
       <div class="dynamic-list qa-item">
         <div class="dynamic-item">
           <span style="font-weight:bold; color:var(--c-primary); width:20px;">Q.</span>
-          <input type="text" class="form-control i-q" placeholder="質問内容" value="${data.q || ''}">
+          <input type="text" class="form-control i-q" placeholder="質問内容" value="${escH(data.q || '')}">
           <button type="button" class="btn-outline btn-sm" onclick="this.closest('.qa-item').remove()">×</button>
          </div>
         <div class="dynamic-item" style="margin-bottom:0;">
           <span style="font-weight:bold; color:#d63301; width:20px;">A.</span>
-          <textarea class="form-control i-a" rows="2" placeholder="回答">${data.a || ''}</textarea>
+          <textarea class="form-control i-a" rows="2" placeholder="回答">${escH(data.a || '')}</textarea>
 
         </div>
       </div>
@@ -3919,7 +3933,7 @@ const CMS = {
   // ★変更2: ドラッグハンドルの追加と insertAdjacentHTML の複数行展開、initUrlDragSortの呼び出し
   addUrl: (data = {n: "", v: ""}) => {
     const container = document.getElementById('url-container');
-    container.insertAdjacentHTML('beforeend', `      <div class="dynamic-item url-item" draggable="true">         <i class="bi bi-grip-vertical url-drag-handle"></i>         <input type="text" class="form-control i-n" placeholder="表示名 (例: 画像サンプル)" value="${data.n || ''}" style="flex: 0 0 200px;">         <input type="text" class="form-control i-v" placeholder="URL (https://...)" value="${data.v || ''}">         <button type="button" class="btn-outline btn-sm" onclick="this.parentElement.remove()">×</button>       </div>    `);
+    container.insertAdjacentHTML('beforeend', `      <div class="dynamic-item url-item" draggable="true">         <i class="bi bi-grip-vertical url-drag-handle"></i>         <input type="text" class="form-control i-n" placeholder="表示名 (例: 画像サンプル)" value="${escH(data.n || '')}" style="flex: 0 0 200px;">         <input type="text" class="form-control i-v" placeholder="URL (https://...)" value="${escH(data.v || '')}">         <button type="button" class="btn-outline btn-sm" onclick="this.parentElement.remove()">×</button>       </div>    `);
     CMS.initUrlDragSort();
   },
 
@@ -4123,9 +4137,14 @@ const CMS = {
     nodesToReplace.forEach(n => {
       const escapedKeyword = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const regex = new RegExp(`(${escapedKeyword})`, 'gi');
-      const span = document.createElement('span');
-      span.innerHTML = n.nodeValue.replace(regex, '<mark class="search-highlight">$1</mark>');
-      n.parentNode.replaceChild(span, n);
+      // 文字はそのまま(HTMLとして解釈しない)で、一致した部分だけ <mark> で囲む
+      const frag = document.createDocumentFragment();
+      n.nodeValue.split(regex).forEach((part, i) => {
+        if (!part) return;
+        if (i % 2 === 1) { const mk = document.createElement('mark'); mk.className = 'search-highlight'; mk.textContent = part; frag.appendChild(mk); }
+        else frag.appendChild(document.createTextNode(part));
+      });
+      n.parentNode.replaceChild(frag, n);
     });
   },
 
@@ -4541,7 +4560,7 @@ const CMS = {
       localStorage.setItem('readNewsIds', JSON.stringify(readIds));
     }
 
-    document.getElementById('nd-meta').innerHTML = `<span style="background:var(--c-primary); color:#fff; padding:3px 8px; border-radius:4px; font-weight:bold;">${item.area}</span> <span style="color:var(--c-sub); font-weight:bold;"><i class="bi bi-clock"></i> ${item.date}</span> ${item.is_draft === "true" ? `<span style="color:#d63301; font-weight:bold;"><i class="bi bi-lock-fill"></i> 非公開</span>` : ''}`;
+    document.getElementById('nd-meta').innerHTML = `<span style="background:var(--c-primary); color:#fff; padding:3px 8px; border-radius:4px; font-weight:bold;">${escH(item.area)}</span> <span style="color:var(--c-sub); font-weight:bold;"><i class="bi bi-clock"></i> ${escH(item.date)}</span> ${item.is_draft === "true" ? `<span style="color:#d63301; font-weight:bold;"><i class="bi bi-lock-fill"></i> 非公開</span>` : ''}`;
     document.getElementById('nd-title').textContent = item.title;
     
     document.title = item.title + " | 商品説明書";
@@ -4875,7 +4894,7 @@ const CMS = {
     let agtCardHtml = "";
     if (agtCode && State.agtMaster && State.agtMaster[agtCode]) {
       const agt = State.agtMaster[agtCode];
-      agtCardHtml = `        <div class="agt-card">           <h4 class="agt-card-title"><i class="bi bi-building"></i> 催行会社 連絡先情報</h4>           <div class="agt-card-grid">             <div><span class="agt-item-label">正式会社名</span><span class="agt-item-val">${UI.linkify(agt.name)}</span></div>             <div><span class="agt-item-label">AGTコード</span><span class="agt-item-val">${UI.linkify(agtCode)}<i class="bi bi-copy copy-icon" onclick="UI.copyText('${agtCode}', this)" title="コピー"></i></span></div>             ${agt.phone ?`<div><span class="agt-item-label"><i class="bi bi-telephone-fill"></i> 電話番号</span><a href="tel:${agt.phone}" style="color:var(--c-primary); font-weight:bold; text-decoration:none;">${UI.linkify(agt.phone)}</a><i class="bi bi-copy copy-icon" onclick="UI.copyText('${agt.phone}', this)" title="コピー"></i></div>`: ''}             ${agt.email ?`<div><span class="agt-item-label"><i class="bi bi-envelope-fill"></i> メールアドレス</span><a href="mailto:${agt.email}" style="color:var(--c-primary); text-decoration:none;">${UI.linkify(agt.email)}</a><i class="bi bi-copy copy-icon" onclick="UI.copyText('${agt.email}', this)" title="コピー"></i></div>`: ''}             ${agt.web ?`<div style="grid-column:span 2;"><span class="agt-item-label"><i class="bi bi-globe"></i> WEBサイト</span><div style="display:flex; flex-wrap:wrap; gap:8px;">${UI.linkify(agt.web)}</div></div>`: ''}             ${agt.hours ?`<div style="grid-column:span 2;"><span class="agt-item-label"><i class="bi bi-clock-fill"></i> 営業時間 / 定休日</span><span style="color:#222; white-space:pre-wrap;">${UI.linkify(agt.hours)}</span></div>`: ''}           </div>         </div>      `;
+      agtCardHtml = `        <div class="agt-card">           <h4 class="agt-card-title"><i class="bi bi-building"></i> 催行会社 連絡先情報</h4>           <div class="agt-card-grid">             <div><span class="agt-item-label">正式会社名</span><span class="agt-item-val">${UI.linkify(agt.name)}</span></div>             <div><span class="agt-item-label">AGTコード</span><span class="agt-item-val">${UI.linkify(agtCode)}<i class="bi bi-copy copy-icon" data-v="${escH(agtCode)}" onclick="UI.copyText(this.dataset.v, this)" title="コピー"></i></span></div>             ${agt.phone ?`<div><span class="agt-item-label"><i class="bi bi-telephone-fill"></i> 電話番号</span><a href="tel:${agt.phone}" style="color:var(--c-primary); font-weight:bold; text-decoration:none;">${UI.linkify(agt.phone)}</a><i class="bi bi-copy copy-icon" data-v="${escH(agt.phone)}" onclick="UI.copyText(this.dataset.v, this)" title="コピー"></i></div>`: ''}             ${agt.email ?`<div><span class="agt-item-label"><i class="bi bi-envelope-fill"></i> メールアドレス</span><a href="mailto:${agt.email}" style="color:var(--c-primary); text-decoration:none;">${UI.linkify(agt.email)}</a><i class="bi bi-copy copy-icon" data-v="${escH(agt.email)}" onclick="UI.copyText(this.dataset.v, this)" title="コピー"></i></div>`: ''}             ${agt.web ?`<div style="grid-column:span 2;"><span class="agt-item-label"><i class="bi bi-globe"></i> WEBサイト</span><div style="display:flex; flex-wrap:wrap; gap:8px;">${UI.linkify(agt.web)}</div></div>`: ''}             ${agt.hours ?`<div style="grid-column:span 2;"><span class="agt-item-label"><i class="bi bi-clock-fill"></i> 営業時間 / 定休日</span><span style="color:#222; white-space:pre-wrap;">${UI.linkify(agt.hours)}</span></div>`: ''}           </div>         </div>      `;
     }
     
     let topLinksHtml = "";
@@ -5351,12 +5370,12 @@ const CMS = {
       sortedCodes.forEach(code => {
          const name = State.agtMaster[code].name;
          const isSel = (data?.agt_code === code) ? "selected" : "";
-         optionsHtml += `<option value="${code}" ${isSel}>${code} (${name})</option>`;
+         optionsHtml += `<option value="${escH(code)}" ${isSel}>${escH(code)} (${escH(name)})</option>`;
          if(data?.agt_code === code) foundCurrent = true;
       });
 
       if (data?.agt_code && !foundCurrent) {
-         optionsHtml += `<option value="${data.agt_code}" selected>${data.agt_code} (マスタ未登録)</option>`;
+         optionsHtml += `<option value="${escH(data.agt_code)}" selected>${escH(data.agt_code)} (マスタ未登録)</option>`;
       }
       agtSelect.innerHTML = optionsHtml;
     }
@@ -5367,11 +5386,11 @@ const CMS = {
       let foundArea = false;
       State.areaMaster.forEach(area => {
          const isSel = (data?.area === area) ? "selected" : "";
-         areaOptsHtml += `<option value="${area}" ${isSel}>${area}</option>`;
+         areaOptsHtml += `<option value="${escH(area)}" ${isSel}>${escH(area)}</option>`;
          if(data?.area === area) foundArea = true;
       });
       if (data?.area && !foundArea && cat !== 'キャンペーン' && cat !== 'その他' && cat !== 'お役立ち情報') {
-         areaOptsHtml += `<option value="${data.area}" selected>${data.area} (マスタ未登録)</option>`;
+         areaOptsHtml += `<option value="${escH(data.area)}" selected>${escH(data.area)} (マスタ未登録)</option>`;
       }
       areaMasterSelect.innerHTML = areaOptsHtml;
     }
@@ -5414,7 +5433,7 @@ const CMS = {
     }
     
     // 一覧・比較表などの表はエディタ(Quill)が扱えず、保存すると表が崩れるので、本文は触らずに残す
-    State.cmsKeepNotice = (mode !== 'new' && data && /<table/i.test(String(data.notice || ''))) ? data.notice : null;
+    State.cmsKeepNotice = (mode !== 'new' && data && ListView.isList(data)) ? data.notice : null;
     const edWrap = document.getElementById('editor-container');
     let keepNote = document.getElementById('cms-keep-notice');
     if (!keepNote) {
@@ -5427,7 +5446,7 @@ const CMS = {
     keepNote.innerHTML = '<i class="bi bi-table"></i> このページの本文は表（一覧・比較表）のため、ここでは編集できません。タイトル・公開設定・リンクなどは変更できます（本文はそのまま保存されます）。表の中身を直す場合は、旧スプレッドシートを直して「旧商説から更新」で取り込んでください。';
     keepNote.classList.toggle('hidden', !State.cmsKeepNotice);
     edWrap.classList.toggle('hidden', !!State.cmsKeepNotice);
-    const edToolbar = edWrap.previousElementSibling && edWrap.previousElementSibling.classList.contains('ql-toolbar') ? edWrap.previousElementSibling : null;
+    const edToolbar = edWrap.parentElement.querySelector(':scope > .ql-toolbar');
     if (edToolbar) edToolbar.classList.toggle('hidden', !!State.cmsKeepNotice);
     editor.root.innerHTML = State.cmsKeepNotice ? '' : (data?.notice || '');
     
@@ -5479,7 +5498,7 @@ const CMS = {
       selectedAreas.forEach(a => { if (!allAreas.includes(a)) allAreas.push(a); });
       allAreas.forEach(area => {
         const checked = selectedAreas.includes(area) ? 'checked' : '';
-        checkboxHtml += `<label><input type="checkbox" class="fn-area-cb" value="${area}" ${checked}> ${area}</label>`;
+        checkboxHtml += `<label><input type="checkbox" class="fn-area-cb" value="${escH(area)}" ${checked}> ${escH(area)}</label>`;
       });
       fnAreaContainer.innerHTML = checkboxHtml;
     }
@@ -5587,10 +5606,12 @@ const Controller = {
         document.getElementById('admin-plan-add').classList.remove('hidden');
         document.getElementById('admin-linter-btn').classList.remove('hidden'); 
         
-        API.updatePresence().then(users => UI.renderPresence(users));
-        setInterval(() => {
-          API.updatePresence().then(users => UI.renderPresence(users)).catch(e => {});
-        }, 15000);
+        API.updatePresence().then(users => UI.renderPresence(users)).catch(e => {});
+        if (!State.presenceTimer) {
+          State.presenceTimer = setInterval(() => {
+            API.updatePresence().then(users => UI.renderPresence(users)).catch(e => {});
+          }, 15000);
+        }
       }
 
       UI.renderTree(initRes.structure);
@@ -5851,7 +5872,10 @@ const Controller = {
       const res = await API.deleteData(State.currentPlan.rowId);
       if(res.status === 'success') {
         UI.showToast("削除が完了しました");
+        Prefetch.clear();
+        State.currentPlan = null;
         await Controller.init(); 
+        UI.navigate('home');
       } else {
         throw new Error(res.message);
       }
@@ -5860,14 +5884,16 @@ const Controller = {
 
   async deleteNews() {
     if(!State.currentNews || !State.currentNews.rowId) return;
-    if(!confirm("【警告】\nこのニュースを削除しますか？\n（※この操作は取り消せません）")) return;
+    if(!confirm("【警告】\nこのニュースを削除しますか？\n（※この操作は取り消せません。バックアップには残ります）")) return;
     
     UI.toggleLoading(true);
     try {
       const res = await API.deleteNewsData(State.currentNews.rowId);
       if(res.status === 'success') {
         UI.showToast("ニュースを削除しました");
+        State.currentNews = null;
         await Controller.init(); 
+        UI.navigate('home');
       } else {
         throw new Error(res.message);
       }

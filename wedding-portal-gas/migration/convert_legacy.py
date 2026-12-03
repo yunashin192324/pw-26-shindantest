@@ -628,6 +628,9 @@ def convert(path, fname):
                or (any(k in tab for k in ('一覧', '比較', '早見表')) and wide_rows / max(tot_rows, 1) > 0.2))
     if cat is None and not is_list:
         cat = content_cat
+    # フォト／挙式のどちらとも決められないタブは、捨てずに「お役立ち情報」の表として出す(JS版と同じ)
+    if cat is None and not is_list:
+        is_list = True
 
     payload = {k: '' for k in ['area', 'country', 'city', 'cat', 'title', 'notice', 'co', 'sheet_embed', 'sch', 'qa',
                                'url', 'season_year', 'season_type', 'is_draft', 'tags', 'promo', 'product_url',

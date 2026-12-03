@@ -1,6 +1,8 @@
 /*
  * 旧商説スプレッドシート(xlsx) → 新ポータル形式 変換ロジック
- * migration/convert_legacy.py と同じ結果になるよう移植したもの。
+ * migration/convert_legacy.py と同じ結果になるよう移植したもの(旧商説268タブで一致を確認済み)。
+ * ※最初の一括移行のあとに足した「その他」フォーマット・Feelの振り分け・OKA などはこちら(JS版)だけにある。
+ *   ポータルの「旧商説から更新」で使うのはこのJS版なので、今後の取り込みはこちらが正。
  * ブラウザ(ポータルの「旧商説から更新」)とNode(検証用)の両方で動く。
  * 依存: SheetJS(XLSX) — readWorkbook() に渡す。
  */
@@ -858,8 +860,10 @@
     const wideRows = Array.from(perRow.values()).filter(n => n >= 4).length;
     const totRows = perRow.size;
     const looksLikePlan = contentCat !== null || (allText.includes('催行会社') && (allText.includes('予約') || allText.includes('空き')));
-    const isList = !looksLikePlan || (['一覧', '比較', '早見表'].some(k => tab.includes(k)) && wideRows / Math.max(totRows, 1) > 0.2);
+    let isList = !looksLikePlan || (['一覧', '比較', '早見表'].some(k => tab.includes(k)) && wideRows / Math.max(totRows, 1) > 0.2);
     if (cat === null && !isList) cat = contentCat;
+    // フォト／挙式のどちらとも決められないタブは、黙って捨てずに「お役立ち情報」の表として取り込む(あとで移動・編集できる)
+    if (cat === null && !isList) isList = true;
 
     const payload = {};
     for (const k of ['area', 'country', 'city', 'cat', 'title', 'notice', 'co', 'sheet_embed', 'sch', 'qa',

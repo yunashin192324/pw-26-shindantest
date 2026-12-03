@@ -121,7 +121,7 @@ function checkAdmin_(email) {
     if (!sheet || sheet.getLastRow() < 2) return false;
     const admins = new Set( sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().flat().filter(Boolean).map(e => String(e).trim().toLowerCase()) );
     const isAdmin = admins.has(email);
-    cache.put(cacheKey, String(isAdmin), CONFIG.CACHE_TIME);
+    cache.put(cacheKey, String(isAdmin), 300);   // 管理者から外した時に早く反映されるよう5分
     return isAdmin;
   } catch (e) { return false; }
 }
@@ -300,8 +300,7 @@ function getInitialDataLight() {
         if (!Array.isArray(acc[cat][sub])) acc[cat][sub] = [];
         acc[cat][sub].push(itemObj);
       } else {
-        if (!area) return acc;
-        const path = [area];
+        const path = [area || '（エリア未設定）'];
         if (country) path.push(country);
         if (city) path.push(city);
 
@@ -510,7 +509,9 @@ function getPlanDetail(rowIndex) {
     const rowNum = parseInt(rowIndex, 10);
     if (isNaN(rowNum) || rowNum < 2) throw new Error("Invalid ID.");
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_MAIN);
+    if (rowNum > sheet.getLastRow()) throw new Error("このページは見つかりませんでした（削除された可能性があります）。");
     const record = readPlanRow_(sheet, sheet.getLastColumn(), rowNum);
+    if (!String(record.title || '').trim()) throw new Error("このページは見つかりませんでした（削除・統合された可能性があります）。");
     if (record.is_draft === "true" && !checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) {
       throw new Error("このページは現在非公開に設定されています。");
     }
@@ -535,6 +536,7 @@ function getPlanDetails(ids) {
     const block = (maxR - minR < 60) ? sheet.getRange(minR, 1, maxR - minR + 1, maxCols).getValues() : null;
     valid.forEach(rowNum => {
       const rec = readPlanRow_(sheet, maxCols, rowNum, block ? block[rowNum - minR] : null);
+      if (!String(rec.title || '').trim()) return;
       if (rec.is_draft === "true" && !isAdmin) return;
       plans[rowNum] = rec;
     });
@@ -581,7 +583,12 @@ function saveData(payload) {
     let savedId;
     const targetRow = parseInt(payload.rowId, 10);
     
-    backupData_('SAVE', targetRow || 'NEW', rowToSave);
+    // バックアップには「上書き前」の行を残す(新規作成は元が無いので、作成した内容を残す)
+    if (!isNaN(targetRow) && targetRow >= 2 && targetRow <= sheet.getLastRow()) {
+      backupData_('SAVE', targetRow, sheet.getRange(targetRow, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0]);
+    } else {
+      backupData_('SAVE_NEW', 'NEW', rowToSave);
+    }
     
     if (!isNaN(targetRow) && targetRow >= 2) {
       sheet.getRange(targetRow, 1, 1, sheet.getLastColumn() || 1).clearContent();
@@ -685,31 +692,30 @@ function bulkUpdatePlans(updates) {
     const lastRow = sheet.getLastRow();
     const timestamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy/MM/dd HH:mm:ss");
 
+    const lastCol = Math.max(sheet.getLastColumn(), 11);
     updates.forEach(u => {
       const rowNum = parseInt(u.rowId, 10);
       if (isNaN(rowNum) || rowNum < 2 || rowNum > lastRow) return;
-
-      // F列(season_year) 〜 J列(tags) の5列だけを対象にする
-      const range = sheet.getRange(rowNum, 6, 1, 5);
-      const vals = range.getValues()[0];
-
-      if (u.season_year !== undefined) vals[0] = u.season_year;
-      if (u.season_type !== undefined) vals[1] = u.season_type;
-      if (u.is_draft !== undefined) vals[2] = u.is_draft;
-
-      let currentTags = vals[4] ? String(vals[4]).split(',').map(t=>t.trim()) : [];
+      const before = sheet.getRange(rowNum, 1, 1, lastCol).getValues()[0];
+      if (!String(before[4] || '').trim()) return;
+      backupData_('BULK_UPDATE', rowNum, before);   // 変更前の行を残す
+      // 本文(JSON)ごと読み、年度・期・公開設定・タグを変えて、標準の形(A〜K列＋L列以降にJSON)で書き直す
+      //   左の列だけ書き換えると本文側と食い違う / 古い形式の行では本文の列を上書きしてしまうため
+      const rec = readPlanRow_(sheet, lastCol, rowNum, before);
+      delete rec.status; delete rec.rowId;
+      if (u.season_year !== undefined) rec.season_year = String(u.season_year);
+      if (u.season_type !== undefined) rec.season_type = String(u.season_type);
+      if (u.is_draft !== undefined) rec.is_draft = String(u.is_draft) === 'true' ? 'true' : 'false';
+      let currentTags = rec.tags ? String(rec.tags).split(',').map(t => t.trim()) : [];
       if (u.add_tags) {
-          u.add_tags.split(',').forEach(t => { if(t.trim() && !currentTags.includes(t.trim())) currentTags.push(t.trim()); });
+        u.add_tags.split(',').forEach(t => { if (t.trim() && !currentTags.includes(t.trim())) currentTags.push(t.trim()); });
       }
       if (u.remove_tags) {
-          const toRemove = u.remove_tags.split(',').map(t=>t.trim());
-          currentTags = currentTags.filter(t => !toRemove.includes(t));
+        const toRemove = u.remove_tags.split(',').map(t => t.trim());
+        currentTags = currentTags.filter(t => !toRemove.includes(t));
       }
-      vals[4] = currentTags.filter(Boolean).join(', ');
-      vals[3] = timestamp;
-
-      range.setValues([vals]);
-      backupData_('BULK_UPDATE', rowNum, vals);
+      rec.tags = currentTags.filter(Boolean).join(', ');
+      writeStandardRow_(sheet, rowNum, rec, timestamp);
     });
 
     SpreadsheetApp.flush();
@@ -739,8 +745,9 @@ function getNewsData() {
     const newsDateStr = row[1];
     if (!newsDateStr) return null;
     
-    const newsDate = new Date(newsDateStr);
-    if (newsDate < oneYearAgo) return null;
+    const newsDate = newsDateStr instanceof Date ? newsDateStr : new Date(String(newsDateStr).replace(/\./g, '/'));
+    const validDate = !isNaN(newsDate.getTime());
+    if (validDate && newsDate < oneYearAgo) return null;
 
     let is_important = "false";
     let is_draft = "false";
@@ -772,7 +779,7 @@ function getNewsData() {
     const fullContent = contentChunks.join("");
     return {
       rowId: idx + 2, 
-      date: Utilities.formatDate(newsDate, Session.getScriptTimeZone(), "yyyy/MM/dd"),
+      date: validDate ? Utilities.formatDate(newsDate, Session.getScriptTimeZone(), "yyyy/MM/dd") : String(newsDateStr),
       area: String(row[2] || ""), 
       title: title, 
       is_important: is_important,
@@ -813,6 +820,7 @@ function saveNewsData(payload) {
     const targetRow = parseInt(payload.rowId, 10);
     if (!isNaN(targetRow) && targetRow >= 2) {
       rowToSave[0] = targetRow;
+      if (targetRow <= sheet.getLastRow()) backupData_('NEWS_SAVE', targetRow, sheet.getRange(targetRow, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0]);
       sheet.getRange(targetRow, 1, 1, sheet.getLastColumn() || 1).clearContent();
       sheet.getRange(targetRow, 1, 1, rowToSave.length).setValues([rowToSave]);
       savedId = targetRow;
@@ -837,6 +845,7 @@ function deleteNewsData(rowIndex) {
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_NEWS);
     const rowNum = parseInt(rowIndex, 10);
     if (isNaN(rowNum) || rowNum < 2) throw new Error("Invalid ID.");
+    backupData_('NEWS_DELETE', rowNum, sheet.getRange(rowNum, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0]);
     sheet.getRange(rowNum, 1, 1, sheet.getLastColumn()).clearContent(); // 修正: 7列固定を建て末列までクリア
     SpreadsheetApp.flush(); 
     bumpCache_(); 
@@ -1648,9 +1657,8 @@ function pruneBackups_() {
   const props = PropertiesService.getScriptProperties();
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy/MM/dd');
   if (props.getProperty('BACKUP_PRUNED_ON') === today) return 0;
-  props.setProperty('BACKUP_PRUNED_ON', today);
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_BACKUP);
-  if (!sh || sh.getLastRow() < 3) return 0;
+  if (!sh || sh.getLastRow() < 3) { props.setProperty('BACKUP_PRUNED_ON', today); return 0; }
   const cutoff = new Date(); cutoff.setFullYear(cutoff.getFullYear() - 1);
   const stamps = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
   // 追記順(古い順)に並んでいるので、先頭から1年以上前のものを数える
@@ -1661,6 +1669,7 @@ function pruneBackups_() {
     if (isNaN(d) || d >= cutoff) break;
   }
   if (n > 0) sh.deleteRows(2, n);
+  props.setProperty('BACKUP_PRUNED_ON', today);   // 削除が終わってから記録する(失敗したら次に開いた時にやり直す)
   return n;
 }
 
@@ -1686,4 +1695,19 @@ function redirectPortalLinks_(sheet, from, to) {
     g.forEach(r => { if (parseInt(r[0], 10) === from) { r[0] = String(to); changed = true; } });
     if (changed) sh.getRange(2, 7, g.length, 1).setValues(g);
   }
+}
+
+
+// プランの行を標準の形(A〜K列のメタ情報＋L列以降に本文JSON)で書き直す
+function writeStandardRow_(sheet, rowNum, rec, updatedAt) {
+  const json = JSON.stringify(rec);
+  const chunks = [];
+  for (let i = 0; i < json.length; i += 45000) chunks.push(json.substring(i, i + 45000));
+  const values = [rec.area || '', rec.country || '', rec.city || '', rec.cat || '', rec.title || '', rec.season_year || '',
+    rec.season_type || '', rec.is_draft === 'true' ? 'true' : 'false', updatedAt || '', rec.tags || '', rec.product_url || ''].concat(chunks);
+  if (sheet.getMaxColumns() < values.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), values.length - sheet.getMaxColumns());
+  sheet.getRange(rowNum, 1, 1, Math.max(sheet.getLastColumn(), values.length)).clearContent();
+  const range = sheet.getRange(rowNum, 1, 1, values.length);
+  range.setNumberFormat('@');
+  range.setValues([values]);
 }
