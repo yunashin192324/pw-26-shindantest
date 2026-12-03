@@ -147,7 +147,15 @@ function flushBackups_() {
     const range = sheet.getRange(next, 1, rows.length, width);
     range.setNumberFormat('@');
     range.setValues(rows);
-  } catch (e) { console.log('flushBackups_: ' + e.message); }
+  } catch (e) { noteBackupFailure_(e); }
+}
+
+// バックアップが書けなかった時(シートの容量オーバーなど)。保存自体は止めずに、管理者の画面に警告を出す
+function noteBackupFailure_(e) {
+  try {
+    console.log('backup failed: ' + (e && e.message));
+    CacheService.getScriptCache().put('BACKUP_FAIL', JSON.stringify({ at: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy/MM/dd HH:mm"), msg: String(e && e.message || e).slice(0, 200) }), 21600);
+  } catch (x) {}
 }
 
 function backupData_(action, targetRow, dataArray) {
@@ -169,7 +177,7 @@ function backupData_(action, targetRow, dataArray) {
     const range = sheet.getRange(next, 1, 1, row.length);
     range.setNumberFormat('@');
     range.setValues([row]);
-  } catch(e) {} 
+  } catch(e) { noteBackupFailure_(e); } 
 }
 
 function updatePresence() {
@@ -204,17 +212,20 @@ function updatePresence() {
 }
 
 function getInitialDataLight() {
-  runOneTimeFixes_();
   try {
     const userEmail = Session.getActiveUser().getEmail().toLowerCase() || "unknown";
     const isAdmin = checkAdmin_(userEmail);
+    // 一度だけの自動修正(フォルダ移動・統合など)は、管理者がポータルを開いた時だけ行う(閲覧者のアクセスでは書き換えない)
+    if (isAdmin) runOneTimeFixes_();
     
     const cacheVer = getCacheVer_();
     const cacheKey = isAdmin ? `INIT_LIGHT_ADMIN_${cacheVer}` : `INIT_LIGHT_USER_${cacheVer}`;
     const cachedData = getLargeCache_(cacheKey);
+    const backupFail = isAdmin ? CacheService.getScriptCache().get('BACKUP_FAIL') : null;
     if (cachedData) {
       cachedData.userEmail = userEmail;
       cachedData.treeOrder = getTreeOrder_();
+      cachedData.backupFail = backupFail;
       return cachedData;
     }
 
@@ -371,6 +382,7 @@ function getInitialDataLight() {
     const result = { status: "success", structure, isAdmin, userEmail, agtMaster, areaMaster, contactInfo };
     putLargeCache_(cacheKey, result);
     result.treeOrder = getTreeOrder_();
+    result.backupFail = backupFail;
     return result;
   } catch (e) {
     return { status: "error", message: `Init Error: ${e.message}` };
@@ -634,6 +646,10 @@ function saveData(payload) {
 
     let savedId;
     const targetRow = parseInt(payload.rowId, 10);
+    // 行番号つき(上書き保存)なのに、その行が無い・行番号がおかしい時は書かない(飛び飛びの行に書き込まないように)
+    if (String(payload.rowId || '').trim() !== '' && (isNaN(targetRow) || targetRow < 2 || targetRow > sheet.getLastRow())) {
+      throw new Error("保存先のページが見つかりません。画面を更新してからやり直してください。");
+    }
     
     // バックアップには「上書き前」の行を残す(新規作成は元が無いので、作成した内容を残す)
     if (!isNaN(targetRow) && targetRow >= 2 && targetRow <= sheet.getLastRow()) {
@@ -683,6 +699,10 @@ function deleteData(rowIndex) {
 
 function uploadImage(base64Data) {
   if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
+  // 画像(png/jpeg/gif/webp)のデータURLだけ・約3MBまで(画面側で800pxに縮小してから送るので通常は数百KB)
+  base64Data = String(base64Data || '');
+  if (base64Data.length > 4000000) throw new Error("画像が大きすぎます");
+  if (!/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(base64Data)) throw new Error("画像の形式が正しくありません（png・jpeg・gif・webp のみ）");
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) throw new Error("System is busy.");
   try {

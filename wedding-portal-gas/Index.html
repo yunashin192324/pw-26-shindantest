@@ -5101,6 +5101,7 @@ const CMS = {
 
   // ★修正1: renderDetail内のnotice表示部分を ${UI.formatVal(data.notice)} に変更
   renderDetail: (data) => {
+    const raw = data;            // Q&A・スケジュールなど「ただの文字」の項目は、元の文字をエスケープして出す
     data = Safe.record(data);   // 表示だけに使うコピー(編集画面には元のデータを使う)
     Stale.banner(data);
     FavRecent.addRecent(data);
@@ -5234,7 +5235,7 @@ const CMS = {
       if (isOtherFmt) {
          paneBasicHtml = UI.renderOtherBasic(data, iframeHtml, topLinksHtml);
          paneFlowHtml = UI.renderOtherFlow(data, agtCardHtml);
-         paneQaHtml = UI.renderOtherQa(data);
+         paneQaHtml = UI.renderOtherQa(raw);   // 中は全部エスケープ・サニタイズして出すので元の文字を渡す
       } else if (isMdFormat) {
          let mdHtml = '';
          let galleryContent = '';
@@ -5365,13 +5366,13 @@ const CMS = {
 
       if (data.sch) {
         try {
-          const schArr = JSON.parse(data.sch);
+          const schArr = JSON.parse(raw.sch);
           if (schArr.length > 0) {
             paneQaHtml += `<div class="sec-title sec-title-full" style="margin-top:10px;">当日のスケジュール</div>`;
             schArr.forEach(b => {
-              if (b.title) paneQaHtml += `<div style="font-weight:bold; color:var(--c-primary); margin:15px 0 8px; font-size: 16px;">${b.title}</div>`;
+              if (b.title) paneQaHtml += `<div style="font-weight:bold; color:var(--c-primary); margin:15px 0 8px; font-size: 16px;">${escH(b.title)}</div>`;
               let tb = '<table class="info-table sch-table"><tbody>';
-              b.items.forEach(i => { tb += `<tr><th>${i.t}</th><td>${UI.linkify(i.x)}</td></tr>`; });
+              (b.items || []).forEach(i => { tb += `<tr><th>${escH(i.t)}</th><td>${UI.linkify(i.x)}</td></tr>`; });
               tb += '</tbody></table>';
               paneQaHtml += tb;
             });
@@ -5381,11 +5382,11 @@ const CMS = {
 
       if (data.qa) {
         try {
-          const qaArr = JSON.parse(data.qa);
+          const qaArr = JSON.parse(raw.qa);
           if (qaArr.length > 0) {
             paneQaHtml += `<div class="sec-title sec-title-full">よくある質問</div>`;
             qaArr.forEach(q => {
-              paneQaHtml += `<div style="background:#fff; border:1px solid var(--c-border); padding:18px 20px; border-radius:4px; margin-bottom:15px;">                 <div style="font-weight:bold; color:var(--c-primary); margin-bottom:10px;"><span style="margin-right:10px; font-size:18px;">Q.</span>${q.q}</div>                 <div style="color:#222; white-space: pre-wrap; line-height: 1.7;"><span style="color:#d63301; font-weight:bold; margin-right:10px; font-size:18px;">A.</span>${UI.linkify(q.a)}</div>               </div>`;
+              paneQaHtml += `<div style="background:#fff; border:1px solid var(--c-border); padding:18px 20px; border-radius:4px; margin-bottom:15px;">                 <div style="font-weight:bold; color:var(--c-primary); margin-bottom:10px;"><span style="margin-right:10px; font-size:18px;">Q.</span>${escH(q.q)}</div>                 <div style="color:#222; white-space: pre-wrap; line-height: 1.7;"><span style="color:#d63301; font-weight:bold; margin-right:10px; font-size:18px;">A.</span>${UI.linkify(q.a)}</div>               </div>`;
             });
           }
         } catch(e){}
@@ -5943,6 +5944,11 @@ const Controller = {
         }
       }
 
+      if (State.isAdmin && initRes.backupFail && !State.backupFailShown) {
+        State.backupFailShown = true;
+        let f = {}; try { f = JSON.parse(initRes.backupFail); } catch (e) {}
+        UI.showToast(`バックアップの書き込みに失敗しています（${f.at || ''}）。バックアップシートの容量を確認してください`, 'error');
+      }
       UI.renderTree(initRes.structure);
       FavRecent.renderSidebar(); 
       UI.renderQuickAccess();
