@@ -119,7 +119,7 @@
     let s = String(v);
     s = s.replace(/_x([0-9A-Fa-f]{4})_/g, (m, h) => {
       const l = h.toLowerCase();
-      if (l === '000d') return '';
+      if (l === '000d') return '\r';   // 下の正規化で CR+LF→改行1つ、CR単独→改行
       if (l === '000a' || l === '000b') return '\n';
       return String.fromCharCode(parseInt(h, 16));
     });

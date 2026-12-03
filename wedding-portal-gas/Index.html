@@ -1064,7 +1064,7 @@
     let s = String(v);
     s = s.replace(/_x([0-9A-Fa-f]{4})_/g, (m, h) => {
       const l = h.toLowerCase();
-      if (l === '000d') return '';
+      if (l === '000d') return '\r';   // 下の正規化で CR+LF→改行1つ、CR単独→改行
       if (l === '000a' || l === '000b') return '\n';
       return String.fromCharCode(parseInt(h, 16));
     });
@@ -3134,7 +3134,12 @@ const RICH_FIELDS = [
 const OTHER_TEXT_FIELDS = ['o_type', 'o_company', 'o_region', 'o_ch_name', 'o_ch_agt', 'o_ch_city', 'o_ch_date', 'o_ch_dest'];
 const OTHER_RICH_FIELDS = ['o_sum', 'o_point', 'o_price', 'o_bonus', 'o_flow', 'o_ch', 'o_contact', 'o_change', 'o_attn'];
 const OTHER_KEYS = OTHER_TEXT_FIELDS.concat(OTHER_RICH_FIELDS, ['o_spec', 'o_tmpl']);
-const escH = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const escH = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+// リンク先に javascript: などが入っていたら無効化する(http/https/mailto/tel/相対パスだけ通す)
+const safeHref = (u) => { const t = String(u == null ? '' : u).trim(); return /^(https?:|mailto:|tel:|\/|\?|#)/i.test(t) || !/^[a-z][a-z0-9+.-]*:/i.test(t) ? t : '#'; };
+// localStorage が使えない環境(シークレット・制限付きブラウザ)でも止まらないように
+const lsGet = (k, def) => { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
 const OtherCMS = {
   addSpec: (d = { l: '', v: '○' }) => {
@@ -4367,7 +4372,7 @@ const CMS = {
                 }
              }
 
-             d.innerHTML = `<i class="bi bi-file-earmark-text p-link-icon"></i> <span class="p-link-text" title="${baseTitle}">${baseTitle}</span><div class="p-link-badges">${badge}${newBadge}</div>`;
+             d.innerHTML = `<i class="bi bi-file-earmark-text p-link-icon"></i> <span class="p-link-text" title="${escH(baseTitle)}">${escH(baseTitle)}</span><div class="p-link-badges">${badge}${newBadge}</div>`;
              d.dataset.action = "viewPlanSearch";
              d.dataset.payload = defaultPlan.id;
              d.dataset.treeName = groupKey;
@@ -4487,7 +4492,7 @@ const CMS = {
       return dateB.localeCompare(dateA);
     });
 
-    const readIds = JSON.parse(localStorage.getItem('readNewsIds') || '[]');
+    const rawRead = lsGet('readNewsIds', []); const readIds = Array.isArray(rawRead) ? rawRead : [];
 
     const importantNews = [];
     const unreadNews = [];
@@ -4554,10 +4559,11 @@ const CMS = {
   },
 
   renderNewsDetail: (item) => {
-    let readIds = JSON.parse(localStorage.getItem('readNewsIds') || '[]');
+    let readIds = lsGet('readNewsIds', []);
+    if (!Array.isArray(readIds)) readIds = [];
     if (!readIds.includes(item.rowId)) {
       readIds.push(item.rowId);
-      localStorage.setItem('readNewsIds', JSON.stringify(readIds));
+      lsSet('readNewsIds', readIds);
     }
 
     document.getElementById('nd-meta').innerHTML = `<span style="background:var(--c-primary); color:#fff; padding:3px 8px; border-radius:4px; font-weight:bold;">${escH(item.area)}</span> <span style="color:var(--c-sub); font-weight:bold;"><i class="bi bi-clock"></i> ${escH(item.date)}</span> ${item.is_draft === "true" ? `<span style="color:#d63301; font-weight:bold;"><i class="bi bi-lock-fill"></i> 非公開</span>` : ''}`;
@@ -4819,7 +4825,7 @@ const CMS = {
     } else if (data.promo === '消極的販売') {
       promoBadge = `<span class="badge-negative-promo"><i class="bi bi-exclamation-triangle-fill"></i> 消極的販売</span>`;
     }
-    document.getElementById('d-title').innerHTML = promoBadge + baseTitle;
+    document.getElementById('d-title').innerHTML = promoBadge + escH(baseTitle);
 
     document.title = baseTitle + " | 商品説明書";
 
@@ -4904,7 +4910,7 @@ const CMS = {
         if (urlArr.length > 0) {
           topLinksHtml = `<div style="background:#eef5fd; border:1px solid #b3d4fc; border-radius:8px; padding:18px 25px; margin-bottom:25px; box-shadow: 0 2px 4px rgba(0,0,0,0.02);">                         <h4 style="margin:0 0 15px 0; color:var(--c-primary); font-size:16px; display:flex; align-items:center; gap:8px;"><i class="bi bi-link-45deg" style="font-size:20px;"></i> 関連資料・リンク集</h4>                         <div style="display:flex; flex-wrap:wrap; gap:12px;">`;
           urlArr.forEach(u => {
-            topLinksHtml += `<a href="${u.v}" target="_blank" class="link-btn"><i class="bi bi-box-arrow-up-right"></i> ${u.n || 'リンクを開く'}</a>`;
+            topLinksHtml += `<a href="${escH(safeHref(u.v))}" target="_blank" class="link-btn"><i class="bi bi-box-arrow-up-right"></i> ${escH(u.n || 'リンクを開く')}</a>`;
           });
           topLinksHtml += `</div></div>`;
         }
@@ -4931,9 +4937,9 @@ const CMS = {
              const images = JSON.parse(data.md_gallery);
              if(Array.isArray(images) && images.length > 0) {
                const galleryId = 'gal-' + Date.now();
-               galleryContent = `                 <div style="width:100%; height:500px; border-radius:8px; overflow:hidden; box-shadow:0 2px 10px rgba(0,0,0,0.08); margin-bottom:15px; background:#fafbfc; display:flex; align-items:center; justify-content:center; border: 1px solid var(--c-border);">                    <img id="main-img-${galleryId}" loading="lazy" src="${images[0]}" class="skeleton-bg" onload="this.classList.remove('skeleton-bg')" style="max-width:100%; max-height:100%; object-fit:contain; transition: opacity 0.2s ease-in-out;">                  </div>                  <div class="thumb-scroll" style="display:flex; gap:10px; overflow-x:auto; padding-bottom:12px; margin-bottom: 20px;">                    ${images.map((src, idx) =>`
-                     <div onclick="UI.changeGalleryImage('${galleryId}', '${src}', this)" class="gallery-thumb" style="width:75px; height:75px; flex-shrink:0; cursor:pointer; border-radius:6px; overflow:hidden; border: 3px solid ${idx === 0 ? 'var(--c-primary)' : 'transparent'}; opacity: ${idx === 0 ? '1' : '0.5'}; transition:all 0.2s ease;">
-                       <img loading="lazy" src="${src}" style="width:100%; height:100%; object-fit:cover; pointer-events: none;">
+               galleryContent = `                 <div style="width:100%; height:500px; border-radius:8px; overflow:hidden; box-shadow:0 2px 10px rgba(0,0,0,0.08); margin-bottom:15px; background:#fafbfc; display:flex; align-items:center; justify-content:center; border: 1px solid var(--c-border);">                    <img id="main-img-${galleryId}" loading="lazy" src="${escH(images[0])}" class="skeleton-bg" onload="this.classList.remove('skeleton-bg')" style="max-width:100%; max-height:100%; object-fit:contain; transition: opacity 0.2s ease-in-out;">                  </div>                  <div class="thumb-scroll" style="display:flex; gap:10px; overflow-x:auto; padding-bottom:12px; margin-bottom: 20px;">                    ${images.map((src, idx) =>`
+                     <div data-g="${galleryId}" data-src="${escH(src)}" onclick="UI.changeGalleryImage(this.dataset.g, this.dataset.src, this)" class="gallery-thumb" style="width:75px; height:75px; flex-shrink:0; cursor:pointer; border-radius:6px; overflow:hidden; border: 3px solid ${idx === 0 ? 'var(--c-primary)' : 'transparent'}; opacity: ${idx === 0 ? '1' : '0.5'}; transition:all 0.2s ease;">
+                       <img loading="lazy" src="${escH(src)}" style="width:100%; height:100%; object-fit:cover; pointer-events: none;">
                      </div>
                    `).join('')}                  </div>`;
              }
@@ -5280,7 +5286,7 @@ const CMS = {
     const resizer = document.getElementById('sidebar-resizer');
     let isResizing = false;
 
-    const savedWidth = localStorage.getItem('sidebarWidth');
+    let savedWidth = null; try { savedWidth = localStorage.getItem('sidebarWidth'); } catch (e) {}
     if (savedWidth) {
       document.documentElement.style.setProperty('--side-w', savedWidth + 'px');
     }
@@ -5307,7 +5313,7 @@ const CMS = {
         document.body.style.cursor = 'default';
         document.body.style.userSelect = 'auto';
         const currentWidth = getComputedStyle(document.documentElement).getPropertyValue('--side-w');
-        localStorage.setItem('sidebarWidth', parseInt(currentWidth));
+        try { localStorage.setItem('sidebarWidth', parseInt(currentWidth)); } catch (e) {}
       }
     });
   },
@@ -5792,16 +5798,20 @@ const Controller = {
   },
 
   async loadDetail(id) {
+    // 連続でクリックしたとき、先に頼んだ方の返事が後から届いて画面が古いプランに戻らないよう、最後のクリックだけを表示する
+    const seq = State.detailSeq = (State.detailSeq || 0) + 1;
+    const isLatest = () => State.detailSeq === seq;
     const cached = Prefetch.get(id);
     if (cached) {
       // 先読み済み: すぐ表示し、裏で最新版を確認して変わっていれば差し替える
+      UI.toggleLoading(false); // 直前の読み込み中表示が残らないように
       State.currentPlan = cached;
       UI.renderDetail(cached);
       UI.navigate('detail');
       API.getPlanDetail(id).then(fresh => {
         if (!fresh || fresh.status === 'error') return;
         Prefetch.put(fresh);
-        if (State.currentPlan && Number(State.currentPlan.rowId) === Number(id) &&
+        if (isLatest() && State.currentPlan && Number(State.currentPlan.rowId) === Number(id) &&
             JSON.stringify(fresh) !== JSON.stringify(cached)) {
           State.currentPlan = fresh;
           UI.renderDetail(fresh);
@@ -5814,11 +5824,12 @@ const Controller = {
       const res = await API.getPlanDetail(id);
       if (!res || res.status === 'error') throw new Error((res && res.message) || '読み込めませんでした');
       Prefetch.put(res);
+      if (!isLatest()) return;
       State.currentPlan = res;
       UI.renderDetail(res);
       UI.navigate('detail');
-    } catch(e) { UI.showToast(e.message, "error"); }
-    finally { UI.toggleLoading(false); }
+    } catch(e) { if (isLatest()) UI.showToast(e.message, "error"); }
+    finally { if (isLatest()) UI.toggleLoading(false); }
   },
 
   async bulkUpdate() {

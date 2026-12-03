@@ -380,9 +380,8 @@ function getSearchIndex_(isAdmin) {
         const col = String(row[chunkIdx] || "").trim();
         return col.startsWith("{") ? parseJsonSafe_(row.slice(chunkIdx).join("")) : null;
       };
-      let record = checkChunk(11);
-      if (record) overlayMeta_(record, row);
-      else record = checkChunk(10) || checkChunk(8) || checkChunk(7) || checkChunk(5);
+      let record = null;
+      for (const start of JSON_STARTS) { record = checkChunk(start); if (record) { overlayMeta_(record, row, start); break; } }
       if (!record) {
         record = SCHEMA_MAP.reduce((acc, key, i) => {
           if (key && row[i] !== undefined) acc[key] = row[i];
@@ -480,9 +479,8 @@ function readPlanRow_(sheet, maxCols, rowNum, preRead) {
     }
     return null;
   };
-  let record = checkChunk(11);
-  if (record) overlayMeta_(record, rowData);
-  else record = checkChunk(10) || checkChunk(8) || checkChunk(7) || checkChunk(5);
+  let record = null;
+  for (const start of JSON_STARTS) { record = checkChunk(start); if (record) { overlayMeta_(record, rowData, start); break; } }
   if (!record) {
     record = SCHEMA_MAP.reduce((acc, key, i) => {
       if (key && key !== 'rowId' && rowData[i] !== undefined) acc[key] = rowData[i];
@@ -492,15 +490,21 @@ function readPlanRow_(sheet, maxCols, rowNum, preRead) {
   return record;
 }
 
+// 本文(JSON)が始まる列。今の形式はL列(11)、昔の形式はK/I/H/F列から始まる
+const JSON_STARTS = [11, 10, 8, 7, 5];
+
 // 一括変更(年度・期・公開設定・タグ)は左側の列だけを書き換えるので、本文(JSON)より左側の列を正とする
 //   これをしないと、一括で非公開にしても本文側が「公開」のままで、リンクから閲覧できてしまう
-function overlayMeta_(record, row) {
+//   昔の形式の行(本文がK列やI列から始まる行)も、本文より左にある列は同じように正とする
+//   (一覧の表示/非表示はH列で決めているので、詳細もH列に合わせる)
+function overlayMeta_(record, row, start) {
   if (!String(row[4] || '').trim()) return record;
+  const end = start == null ? 11 : start;
   const str = (v) => (v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy') : String(v == null ? '' : v)).trim();
-  record.season_year = str(row[5]);
-  record.season_type = str(row[6]);
-  record.is_draft = str(row[7]) === 'true' ? 'true' : 'false';
-  record.tags = str(row[9]);
+  if (end > 5) record.season_year = str(row[5]);
+  if (end > 6) record.season_type = str(row[6]);
+  if (end > 7) record.is_draft = str(row[7]) === 'true' ? 'true' : 'false';
+  if (end > 9) record.tags = str(row[9]);
   return record;
 }
 
@@ -822,12 +826,16 @@ function saveNewsData(payload) {
       rowToSave[0] = targetRow;
       if (targetRow <= sheet.getLastRow()) backupData_('NEWS_SAVE', targetRow, sheet.getRange(targetRow, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0]);
       sheet.getRange(targetRow, 1, 1, sheet.getLastColumn() || 1).clearContent();
+      // エリア・タイトル・本文を文字列として保存(「=」で始まる文字や数字っぽい文字が数式・数値に化けないように)
+      sheet.getRange(targetRow, 3, 1, rowToSave.length - 2).setNumberFormat('@');
       sheet.getRange(targetRow, 1, 1, rowToSave.length).setValues([rowToSave]);
       savedId = targetRow;
     } else {
       const nextRow = sheet.getLastRow() + 1;
       rowToSave[0] = nextRow;
-      sheet.appendRow(rowToSave);
+      if (nextRow > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), nextRow - sheet.getMaxRows());
+      sheet.getRange(nextRow, 3, 1, rowToSave.length - 2).setNumberFormat('@');
+      sheet.getRange(nextRow, 1, 1, rowToSave.length).setValues([rowToSave]);
       savedId = nextRow;
     }
     SpreadsheetApp.flush(); 
@@ -853,6 +861,8 @@ function deleteNewsData(rowIndex) {
   } finally { lock.releaseLock(); }
 }
 function checkCacheSize() {
+  // google.script.run から誰でも呼べてしまうので管理者だけ(エディタから実行する場合はオーナー=管理者)
+  if (!checkAdmin_(Session.getActiveUser().getEmail().toLowerCase())) throw new Error("Unauthorized.");
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName('シート1');
   const data = sheet.getDataRange().getValues();
