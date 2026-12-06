@@ -219,6 +219,14 @@
     .mini-editor-wrap .ql-toolbar { border: none; border-bottom: 1px solid var(--c-border); background: #fcfcfc; padding: 4px 8px; border-radius: 4px 4px 0 0; }
     .mini-editor-wrap .ql-container { border: none; font-size: 14px; font-family: inherit; border-radius: 0 0 4px 4px; }
     .mini-editor-wrap .ql-editor { min-height: 80px; padding: 10px 12px; line-height: 1.6; }
+    .mini-editor-wrap .ql-container { overflow: visible; }
+    /* リンク入力の吹き出し: 下の欄に隠れないよう前面に出し、表示を日本語にする */
+    .ql-snow .ql-tooltip { z-index: 50; }
+    .ql-snow .ql-tooltip::before { content: "リンク先:"; }
+    .ql-snow .ql-tooltip[data-mode=link]::before { content: "リンクのURLを入力:"; }
+    .ql-snow .ql-tooltip a.ql-action::after { content: "編集"; }
+    .ql-snow .ql-tooltip a.ql-remove::before { content: "リンク解除"; }
+    .ql-snow .ql-tooltip.ql-editing a.ql-action::after { content: "保存"; }
 
     #editor-container, #editor-news-container, #md-editor-container { height: 400px; background: white; border-radius: 0 0 4px 4px; }
     .ql-toolbar { border-radius: 4px 4px 0 0; background: #f8f9fa; }
@@ -5579,13 +5587,18 @@ const CMS = {
     const miniConfig = {
       theme: 'snow',
       modules: { 
-        toolbar: [['bold', 'underline', {'color': []}], [{'list': 'bullet'}], ['clean']],
+        toolbar: [['bold', 'underline', {'color': []}], ['link'], [{'list': 'bullet'}], ['clean']],   // 手配・明細などの小さい欄でもリンクを貼れるように
         mention: mentionConfig 
       }
     };
     RICH_FIELDS.forEach(f => {
       const el = document.getElementById('f-' + f);
-      if (el) miniEditors[f] = new Quill('#f-' + f, miniConfig);
+      // bounds: リンク入力の吹き出しが欄の外(左の項目名の上)にはみ出さないように
+      if (el) miniEditors[f] = new Quill('#f-' + f, Object.assign({}, miniConfig, { bounds: el.parentElement || document.body }));
+    });
+    // リンク入力欄の見本を「https://」に(既定は英語のサイト名が出るため)
+    [editor, editorNews, editorMd].concat(Object.values(miniEditors)).forEach(q => {
+      try { q.theme.tooltip.textbox.setAttribute('data-link', 'https://'); } catch (e) {}
     });
   },
 
