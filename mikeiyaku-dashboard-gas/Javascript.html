@@ -212,7 +212,7 @@ const LOAD_TARGET = 4;
 let currentUserContext = {
   email: '', identified: false, role: 'マスタ管理', officeCode: null, officeName: null, employeeName: null,
   scope: 'all', areaName: '', areaMissing: false, scopeLabel: '全エリア',
-  canViewAllStores: true, canImportCsv: true, canManageMaster: true
+  canViewAllStores: true, canImportCsv: true, canEditStaff: true, canManageMaster: true
 };
 
 // ============================================================================
@@ -236,7 +236,7 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 
 // 画面側が前提としているサーバー（Code.gs）の版数。Code.gs の SERVER_VERSION と対で更新する。
-const REQUIRED_SERVER_VERSION = '2026-11-18';
+const REQUIRED_SERVER_VERSION = '2026-12-22';
 
 /**
  * Code.gs が画面と同じ版数まで更新されているか確認する。
@@ -697,10 +697,10 @@ function isPermissionDeniedError(message) {
 }
 
 // ログイン中ユーザーの権限（マスタ管理／AL／管理者／一般）をUIへ反映する。
-// ・マスタ管理：すべての権限。CSVインポートボタン・「店舗・スタッフ管理」タブを表示
-// ・AL：全エリアの閲覧・入力はできるがCSV・マスタ管理タブは非表示
-// ・管理者：自エリアのみ閲覧・入力（CSV・マスタ管理タブは非表示）。閲覧範囲をヘッダーに表示
-// ・一般：自店舗のみ閲覧・入力（CSV・マスタ管理タブは非表示）。閲覧範囲をヘッダーに表示
+// ・マスタ管理：すべての権限。CSVインポートボタン・「店舗・スタッフ管理」タブ（店舗管理を含む）を表示
+// ・AL・管理者（スタッフマスタに登録済み）：閲覧・入力に加え、CSVインポートボタンと「店舗・スタッフ管理」タブ（スタッフ管理のみ）を表示。
+//   店舗・エリア名の編集、メール一括登録、データ整理・アーカイブはマスタ管理のみのため、その欄は隠す
+// ・未登録の人（ALと同じ閲覧扱い）・一般：CSV・管理タブは非表示。閲覧範囲をヘッダーに表示
 function applyUserContextToUi() {
   const csvBtn = document.getElementById('btn-open-csv-modal');
   csvBtn.classList.toggle('hidden', !currentUserContext.canImportCsv);
@@ -713,8 +713,15 @@ function applyUserContextToUi() {
   if (pasteNote) pasteNote.classList.toggle('hidden', !!currentUserContext.canManageMaster);
 
   const adminTabBtn = document.getElementById('tab-btn-admin');
-  adminTabBtn.classList.toggle('hidden', !currentUserContext.canManageMaster);
-  if (!currentUserContext.canManageMaster && adminTabBtn.classList.contains('active')) {
+  const canOpenAdmin = !!(currentUserContext.canManageMaster || currentUserContext.canEditStaff);
+  adminTabBtn.classList.toggle('hidden', !canOpenAdmin);
+  // 店舗管理・メール一括登録・データ整理は、マスタ管理以外には出さない（サーバー側でも拒否される）
+  document.querySelectorAll('#tab-panel-admin .master-only').forEach(function (el) {
+    el.classList.toggle('hidden', !currentUserContext.canManageMaster);
+  });
+  const topGrid = document.getElementById('admin-top-grid');
+  if (topGrid) topGrid.classList.toggle('lg:grid-cols-2', !!currentUserContext.canManageMaster);
+  if (!canOpenAdmin && adminTabBtn.classList.contains('active')) {
     document.querySelector('.tab-btn[data-tab="dashboard"]').click();
   }
 
@@ -738,7 +745,7 @@ function applyUserContextToUi() {
       restricted.textContent = (currentUserContext.email
         ? 'お使いのアカウント（' + currentUserContext.email + '）はスタッフマスタに登録されていないため、'
         : 'お使いのアカウントのメールアドレスを確認できないため、') +
-        'AL権限と同じ扱い（全エリアの閲覧・入力のみ）です。店舗・スタッフ管理やCSV取込が必要な場合は、マスタ管理者にアカウントの登録を依頼してください。';
+        'AL権限と同じ扱い（全エリアの閲覧・入力のみ）です。スタッフ管理やCSV取込が必要な場合は、マスタ管理者にアカウントの登録を依頼してください。';
     }
   }
 
@@ -3110,6 +3117,9 @@ function renderCsvImportResult(res) {
   html += '<p>取込件数：<b>' + res.importedCount + '</b> 件</p>';
   html += '<p>重複スキップ：' + res.skippedDuplicateCount + ' 件</p>';
   if (res.skippedBlankCount) html += '<p>対象年月日／営業所コード未入力によるスキップ：' + res.skippedBlankCount + ' 件</p>';
+  if (res.skippedOutOfScopeCount) html += '<p class="text-amber-700">閲覧・入力できる範囲の外の店舗の行のため取り込まなかった行：' + res.skippedOutOfScopeCount + ' 件</p>';
+  if (res.skippedUnregisteredShopCount) html += '<p class="text-amber-700">店舗マスタに登録されていない（またはデータシートがまだ無い）店舗の行のため取り込まなかった行：' + res.skippedUnregisteredShopCount + ' 件' +
+    ((res.unregisteredShopCodes || []).length ? '（' + (res.unregisteredShopCodes || []).map(escapeHtml).join('、') + '）' : '') + '。店舗の登録はマスタ管理者に依頼してください。</p>';
   if (res.skippedInvalidDateCount) html += '<p class="text-amber-700">対象年月日が正しい日付でないため取り込まなかった行：' + res.skippedInvalidDateCount + ' 件（元のCSVをご確認ください）</p>';
   if (res.autoRegisteredStaffCount) {
     html += '<p class="text-blue-600">スタッフマスタへ自動登録：<b>' + res.autoRegisteredStaffCount + '</b> 名</p>';
@@ -3499,13 +3509,14 @@ function showAdminAccessDenied(message) {
 function loadAdminData() {
   adminAccessDenied = false;
   showLoading(true);
+  const needShops = !!currentUserContext.canManageMaster; // 店舗マスタの一覧はマスタ管理のみ
   let doneCount = 0;
   const onEachDone = function () {
     doneCount++;
-    if (doneCount >= 2) showLoading(false);
+    if (doneCount >= (needShops ? 2 : 1)) showLoading(false);
   };
 
-  google.script.run
+  if (needShops) google.script.run
     .withSuccessHandler(function (res) {
       if (res && res.success) {
         shopMasterCache = res.shops;
@@ -3529,6 +3540,12 @@ function loadAdminData() {
     .withSuccessHandler(function (res) {
       if (res && res.success) {
         staffMasterCache = res.staff;
+        staffAssignableRoles = res.assignableRoles || ['一般', '管理者', 'AL', 'マスタ管理'];
+        if (!currentUserContext.canManageMaster) {
+          // マスタ管理以外は、所属店舗の選択肢をスタッフ一覧と一緒に受け取る（閲覧できる範囲の店舗だけ）
+          shopMasterCache = res.shops || [];
+          populateStaffShopSelect();
+        }
         renderStaffMasterTable(res.unregistered || []);
       } else if (res && isPermissionDeniedError(res.error)) {
         // 店舗マスタ側で表示済み（同じ内容を2回出さない）
@@ -3685,6 +3702,8 @@ function onDeleteShop(code) {
  * スタッフ登録フォームの「所属店舗」プルダウンを店舗マスタから作り直す。
  * @return {number} 選択肢として並べた有効店舗の件数
  */
+let staffAssignableRoles = ['一般', '管理者', 'AL', 'マスタ管理']; // いまの利用者が付けられる権限レベル（サーバーから受け取る）
+
 function populateStaffShopSelect() {
   const select = document.getElementById('staff-form-shop');
   const activeShops = shopMasterCache.filter(function (s) { return s.active; });
@@ -3693,8 +3712,8 @@ function populateStaffShopSelect() {
       return '<option value="' + escapeHtml(s.code) + '">' + escapeHtml(s.name) + '</option>';
     }).join('') +
     // 本部の社員はCSVに出てこないため店舗マスタにも載らない。
-    // どの店舗にも属さない所属として選べるようにしておく。
-    '<option value="HQ">本部（店舗に属さない）</option>';
+    // どの店舗にも属さない所属として選べるようにしておく（本部の登録はマスタ管理のみ）。
+    (currentUserContext.canManageMaster ? '<option value="HQ">本部（店舗に属さない）</option>' : '');
   return activeShops.length;
 }
 
@@ -3868,8 +3887,10 @@ function renderStaffMasterTable(unregistered) {
       '<td class="px-3 py-2 text-slate-500">' + escapeHtml(s.googleAccount) + '</td>' +
       '<td class="px-3 py-2 text-center">' + roleBadge + '</td>' +
       '<td class="px-3 py-2 text-right whitespace-nowrap">' +
-        '<button class="text-blue-600 hover:underline text-xs mr-2" data-staff-edit="' + s.rowIndex + '">編集</button>' +
-        '<button class="text-red-600 hover:underline text-xs" data-staff-delete="' + s.rowIndex + '">削除</button>' +
+        (s.editable === false
+          ? '<span class="text-xs text-slate-400" title="自分自身・自分より上の権限・本部所属のスタッフは、マスタ管理のみ編集できます">編集不可</span>'
+          : '<button class="text-blue-600 hover:underline text-xs mr-2" data-staff-edit="' + s.rowIndex + '">編集</button>' +
+            '<button class="text-red-600 hover:underline text-xs" data-staff-delete="' + s.rowIndex + '">削除</button>') +
       '</td></tr>';
   }).join('');
 
@@ -3890,7 +3911,7 @@ function renderStaffMasterTable(unregistered) {
   box.classList.remove('hidden');
   // 統合先の候補は登録済みスタッフ一覧（所属店舗・社員名の五十音順）
   const mergeTargetOptions = '<option value="">同じ人に統合...</option>' +
-    staffMasterCache.slice().sort(function (a, b) {
+    staffMasterCache.filter(function (s) { return s.editable !== false; }).sort(function (a, b) {
       return (a.officeName + a.employeeName).localeCompare(b.officeName + b.employeeName, 'ja');
     }).map(function (s) {
       return '<option value="' + s.rowIndex + '">' + escapeHtml(s.officeName) + '・' + escapeHtml(s.employeeName) +
@@ -3940,6 +3961,13 @@ function openStaffModal(mode, rowIndex) {
   const empNameInput = document.getElementById('staff-form-empname');
   const googleAccountInput = document.getElementById('staff-form-google-account');
   const roleSelect = document.getElementById('staff-form-role');
+
+  // 付けられる権限だけを選べるようにする（サーバー側でも確認される）
+  Array.prototype.forEach.call(roleSelect.options, function (opt) {
+    const ok = staffAssignableRoles.indexOf(opt.value) !== -1;
+    opt.disabled = !ok;
+    opt.hidden = !ok;
+  });
 
   if (mode === 'edit') {
     const staff = staffMasterCache.find(function (s) { return s.rowIndex === rowIndex; });

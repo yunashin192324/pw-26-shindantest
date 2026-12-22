@@ -1,0 +1,32 @@
+const assert=require('assert');const {make,Spreadsheet}=require('./gas.js');
+const H=['リセール','STS','成約PAX','月','対象年月日','営業所コード','社員番号','社員名','未成約理由(大)','都市コード','種別','出発年月','旅行目的(小)','接客方法','HIS利用歴','詳細','ACT日','ACT内容','備考','記録番号','最終アクション日','対応状況','予約番号','次回ACT・進捗★手入力','相談予約No☆自動反映','名前☆自動反映','連絡先☆自動反映'];
+let pass=0,fail=0;const check=(l,f)=>{try{f();pass++;console.log('  [OK] '+l)}catch(e){fail++;console.error('  [FAIL] '+l+'\n         '+e.message.split('\n')[0])}};
+function env(){const ss=new Spreadsheet('m');const props={};const mk=(u)=>{const sb=make({ss,props,user:u,now:Date.UTC(2026,10,17,3)});sb.load(['InitSheet.gs','Code.gs']);return sb};
+ const A=mk('a@c.jp');A.ev('buildAllSheets_')();const st=ss.sheets['スタッフマスタ'];st.appendRow(['HQ','9','M','a@c.jp','マスタ管理',true]);st.appendRow(['046','1','水戸A','b@c.jp','一般',true]);
+ const sh=ss.sheets['水戸コムボックス310'];for(let i=0;i<3;i++){const r=H.map(()=>'');r[3]='11';r[4]='2026110'+(i+1);r[5]='046';r[6]='1';r[7]='水戸A';r[9]='C'+i;r[11]='202701';r[16]='';sh.appendRow(r)}
+ const id=(r)=>({'対象年月日':sh.getRange(r,5).getValue(),'営業所コード':sh.getRange(r,6).getValue(),'社員番号':sh.getRange(r,7).getValue(),'都市コード':sh.getRange(r,10).getValue(),'出発年月':sh.getRange(r,12).getValue()});
+ return {A,B:mk('b@c.jp'),sh,id,N:'水戸コムボックス310'}}
+const save=(sb,N,row,id,vals,exp)=>sb.call('saveRowChanges',[Object.assign({sheetName:N,rowIndex:row,__identity:id},vals,{__expected:exp})]);
+check('★同じセルを2人が保存：後から保存した人は止まり、先の人の内容は消えない。最新の行が返る',()=>{const {A,B,sh,id,N}=env();const i=id(2);
+  assert.ok(save(A,N,2,i,{'ACT内容':'Aの入力'},{'ACT内容':''}).failures.length===0);
+  const r=save(B,N,2,i,{'ACT内容':'Bの入力'},{'ACT内容':''});assert.strictEqual(r.failures.length,1);assert.ok(r.failures[0].conflict);assert.ok(/他の方が先に/.test(r.failures[0].error)&&/Aの入力/.test(r.failures[0].error),r.failures[0].error);
+  assert.strictEqual(sh.getRange(2,18).getValue(),'Aの入力');assert.strictEqual(r.failures[0].currentRow['ACT内容'],'Aの入力');assert.strictEqual(r.updatedCount,0)});
+check('最新の内容を見たあとで保存し直せば（画面の値が更新されていれば）上書きできる',()=>{const {A,B,sh,id,N}=env();const i=id(2);save(A,N,2,i,{'ACT内容':'Aの入力'},{'ACT内容':''});const r=save(B,N,2,i,{'ACT内容':'Bの入力'},{'ACT内容':'Aの入力'});assert.strictEqual(r.failures.length,0);assert.strictEqual(sh.getRange(2,18).getValue(),'Bの入力')});
+check('同じ行の別の項目は衝突しない（両方残る）',()=>{const {A,B,sh,id,N}=env();const i=id(2);assert.ok(!save(A,N,2,i,{'ACT内容':'A'},{'ACT内容':''}).failures.length);assert.ok(!save(B,N,2,i,{'詳細':'B詳細'},{'詳細':''}).failures.length);assert.strictEqual(sh.getRange(2,18).getValue()+'/'+sh.getRange(2,16).getValue(),'A/B詳細')});
+check('★衝突した行は何も書かない（複数項目のうち一部だけ書かれることがない）。他の行は保存される',()=>{const {A,B,sh,id,N}=env();const i2=id(2),i3=id(3);save(A,N,2,i2,{'詳細':'Aの詳細'},{'詳細':''});
+  const r=B.call('saveRowChanges',[{sheetName:N,rowIndex:2,__identity:i2,'詳細':'B','ACT内容':'B内容','リセール':'〇',__expected:{'詳細':'','ACT内容':'','リセール':''}},{sheetName:N,rowIndex:3,__identity:i3,'ACT内容':'B行3',__expected:{'ACT内容':''}}]);
+  assert.strictEqual(r.failures.length,1);assert.strictEqual(r.updatedCount,1);assert.strictEqual(sh.getRange(2,18).getValue(),'');assert.strictEqual(sh.getRange(2,1).getValue(),'');assert.strictEqual(sh.getRange(3,18).getValue(),'B行3')});
+check('STS・成約PAX・リセールの衝突も検知',()=>{const {A,B,sh,id,N}=env();const i=id(2);save(A,N,2,i,{'STS':'成約','成約PAX':2},{'STS':'','成約PAX':''});
+  let r=save(B,N,2,i,{'STS':'失注'},{'STS':''});assert.ok(r.failures[0]&&r.failures[0].conflict);assert.strictEqual(sh.getRange(2,2).getValue(),'成約');assert.strictEqual(sh.getRange(2,3).getValue(),2);
+  r=save(B,N,2,i,{'成約PAX':5},{'成約PAX':''});assert.ok(r.failures[0].conflict)});
+check('即時保存（updateCellValue）も同様に衝突を検知し、最新の行を返す。期待値を送らない呼び出しは従来どおり',()=>{const {A,B,sh,id,N}=env();const i=id(2);A.call('updateCellValue',N,2,'詳細','A',i,'');
+  const r=B.call('updateCellValue',N,2,'詳細','B',i,'');assert.ok(!r.success&&r.conflict&&r.currentRow['詳細']==='A');assert.strictEqual(sh.getRange(2,16).getValue(),'A');
+  assert.ok(B.call('updateCellValue',N,2,'詳細','B',i,'A').success);assert.ok(B.call('updateCellValue',N,2,'詳細','C',i).success)});
+check('偽の衝突が出ない：自分で保存した直後・数値と文字・日付型セル・空とnull',()=>{const {A,sh,id,N}=env();const i=id(2);sh.getRange(2,17).setNumberFormat('@');
+  assert.ok(save(A,N,2,i,{'成約PAX':2,'STS':'成約'},{'成約PAX':'','STS':''}).failures.length===0);
+  const cur=A.call('saveRowChanges',[{sheetName:N,rowIndex:2,__identity:i,'ACT日':'2026-11-17','__expected':{'ACT日':''}}]);assert.strictEqual(cur.failures.length,0);
+  const row=cur.updatedRows[0];assert.strictEqual(save(A,N,2,i,{'成約PAX':3,'ACT日':'2026-11-18'},{'成約PAX':row['成約PAX'],'ACT日':row['ACT日']}).failures.length,0);
+  sh.cells.set('2,17',{v:new Date(Date.UTC(2026,10,19,3)),fmt:'general'});assert.strictEqual(save(A,N,2,i,{'ACT日':'x'},{'ACT日':'2026-11-19'}).failures.length,0,'日付型セルが誤って衝突');
+  assert.strictEqual(save(A,N,3?3:3,id(3),{'ACT内容':'x'},{'ACT内容':null}).failures.length,0)});
+check('範囲外の店舗の行・別人の行への保存は、衝突検知より前に従来どおり拒否される',()=>{const {B,id,N}=env();const r=save(B,'高崎オーパ',2,id(2),{'詳細':'x'},{'詳細':''});assert.strictEqual(r.failures.length,1);assert.ok(!r.failures[0].conflict)});
+console.log('合計 成功 '+pass+' / 失敗 '+fail);process.exitCode=fail?1:0;

@@ -424,7 +424,7 @@ footer.doc-foot {
       <span class="meta-chip">対象年度　<b>46期（2025年11月〜2026年10月）</b></span>
       <span class="meta-chip">上期　<b>11月〜4月</b>　／　下期　<b>5月〜10月</b></span>
       <span class="meta-chip">ログイン　<b>Googleアカウント（自動判定）</b></span>
-      <span class="meta-chip">対応バージョン　<b>2026-11-18</b></span>
+      <span class="meta-chip">対応バージョン　<b>2026-12-22</b></span>
     </div>
   </div>
 </div>
@@ -466,20 +466,20 @@ footer.doc-foot {
       <p>URLを開くとGoogleアカウントでログインします。ログイン後、そのアカウントが「スタッフマスタ」に登録した情報と照合され、次のいずれかとして自動的に扱われます。</p>
       <div class="table-wrap">
         <table class="spec">
-          <thead><tr><th>あなたの状態</th><th>見える範囲</th><th>CSVインポート</th><th>店舗・スタッフ管理</th></tr></thead>
+          <thead><tr><th>あなたの状態</th><th>見える範囲</th><th>CSVインポート</th><th>スタッフ管理</th><th>店舗・エリア名の管理<br>その他のマスタ操作</th></tr></thead>
           <tbody>
-            <tr><td><span class="pill staff">一般権限</span></td><td class="mono">自分の所属店舗のデータのみ（閲覧・入力）</td><td class="mono">利用不可</td><td class="mono">利用不可</td></tr>
-            <tr><td><span class="pill manager">管理者権限</span>（所長・エリア担当）</td><td class="mono"><b>自エリア</b>（所属店舗と同じエリアの全店舗）のデータのみ（閲覧・入力）</td><td class="mono">利用不可</td><td class="mono">利用不可</td></tr>
-            <tr><td><span class="pill manager">AL権限</span></td><td class="mono"><b>全エリア</b>のデータ（閲覧・入力）</td><td class="mono">利用不可</td><td class="mono">利用不可</td></tr>
-            <tr><td><span class="pill master">マスタ管理</span></td><td class="mono">全エリアのデータ＋すべての権限</td><td class="mono">利用可能</td><td class="mono">利用可能</td></tr>
-            <tr><td>スタッフマスタに未登録<br><small>（Googleアカウント欄が空欄）</small></td><td class="mono">全エリアのデータ（AL権限と同じ扱い）</td><td class="mono">利用不可</td><td class="mono">利用不可</td></tr>
+            <tr><td><span class="pill staff">一般権限</span></td><td class="mono">自分の所属店舗のデータのみ（閲覧・入力）</td><td class="mono">利用不可</td><td class="mono">利用不可</td><td class="mono">利用不可</td></tr>
+            <tr><td><span class="pill manager">管理者権限</span>（所長・エリア担当）</td><td class="mono"><b>自エリア</b>（所属店舗と同じエリアの全店舗）のデータのみ（閲覧・入力）</td><td class="mono">自エリアの行のみ</td><td class="mono">自エリアのスタッフのみ（一般・管理者まで）</td><td class="mono">利用不可</td></tr>
+            <tr><td><span class="pill manager">AL権限</span></td><td class="mono"><b>全エリア</b>のデータ（閲覧・入力）</td><td class="mono">全エリアの行</td><td class="mono">全エリアのスタッフ（一般・管理者・ALまで）</td><td class="mono">利用不可</td></tr>
+            <tr><td><span class="pill master">マスタ管理</span></td><td class="mono">全エリアのデータ＋すべての権限</td><td class="mono">利用可能（店舗の登録・エリア名の更新も）</td><td class="mono">すべて（本部・マスタ管理を含む）</td><td class="mono">利用可能</td></tr>
+            <tr><td>スタッフマスタに未登録<br><small>（Googleアカウント欄が空欄）</small></td><td class="mono">全エリアのデータ（AL権限と同じ扱い）</td><td class="mono">利用不可</td><td class="mono">利用不可</td><td class="mono">利用不可</td></tr>
           </tbody>
         </table>
       </div>
       <p style="font-size:12.5px; color:var(--ink-soft);">権限は4段階です。「一般」は自店舗のみ、「管理者」は自エリアのみ、「AL」は全エリアの閲覧・入力（いずれもCSV取込や管理機能は不可）、「マスタ管理」はCSVインポート・編集・追加・店舗とスタッフの管理まで含めた、すべての権限です。</p>
       <div class="callout warn">
         <span class="glyph">注</span>
-        <p>スタッフマスタのGoogleアカウント欄にご自身のアドレスが登録されていない場合は、<b>AL権限と同じ扱い</b>（全エリアの閲覧・入力はできるが、全データ削除・CSV取込・店舗/スタッフ管理はできない）になります。誰か1人の誤操作で全社のデータが消えることを防ぐためです。<br>
+        <p>スタッフマスタのGoogleアカウント欄にご自身のアドレスが登録されていない場合は、<b>AL権限と同じ扱い</b>（全エリアの閲覧・入力はできるが、全データ削除・CSV取込・スタッフ管理・店舗管理はできない）になります。誰か1人の誤操作で全社のデータが消えることを防ぐためです。<br>
         例外として、導入直後で「マスタ管理」が1人もGoogleアカウント付きで登録されていない間だけは、締め出しを防ぐため全員がマスタ管理相当になります。最初のマスタ管理者を登録すると、この状態は自動的に終わります。</p>
       </div>
 
@@ -612,7 +612,7 @@ footer.doc-foot {
       <p>列の見出しをクリックすると並べ替えられます（店舗・社員名は五十音順、対象年月日は日付順）。もう一度クリックすると逆順です。</p>
       <div class="callout warn">
         <span class="glyph">×</span>
-        <p><strong>CSVインポートボタンはマスタ管理権限を持つユーザーにのみ表示されます。</strong>所長・チーフの管理者権限だけでは利用できません。営業日報CSVの一括取り込みが必要な場合はマスタ管理者にご依頼ください。</p>
+        <p><strong>CSVインポートボタンは、マスタ管理・AL・管理者（スタッフマスタに登録済みの方）に表示されます。</strong>管理者は自エリアの行だけが取り込まれ、他エリアの行は「閲覧・入力できる範囲の外のため取り込まなかった行」として件数が表示されます。AL・管理者が取り込むときは、<b>店舗マスタ（店舗・エリア名）は変わりません</b>。店舗マスタに無い店番の行は取り込まれず、件数と店番が表示されるので、マスタ管理者に店舗の登録を依頼してください。一般・未登録の方には表示されません。</p>
       </div>
 
       <h3 class="item-title">同じ行を同時に編集したとき <span class="tag">NOTE</span></h3>
@@ -626,7 +626,7 @@ footer.doc-foot {
       <h3 class="item-title">04　店舗・スタッフ管理 <span class="tag">MASTER</span></h3>
       <div class="callout warn">
         <span class="glyph">×</span>
-        <p>この画面は<strong>マスタ管理権限を持つユーザー専用</strong>です。一般スタッフの方には「店舗・スタッフ管理」タブ自体が表示されません。ご自身の登録情報（所属店舗・Googleアカウント・権限レベルなど）に誤りがある場合は、所長・チーフまたはマスタ管理者にご連絡ください。</p>
+        <p>この画面のうち<strong>店舗の管理・メールアドレスの一括登録・データの整理（アーカイブ・削除など）はマスタ管理専用</strong>です。<b>スタッフ管理は、マスタ管理・AL・管理者（スタッフマスタに登録済みの方）が使えます</b>（AL・管理者には「スタッフ管理」だけが表示されます）。一般スタッフの方には「店舗・スタッフ管理」タブ自体が表示されません。ご自身の登録情報（所属店舗・Googleアカウント・権限レベルなど）に誤りがある場合は、所長・チーフまたはマスタ管理者にご連絡ください。</p>
       </div>
     </section>
 
@@ -637,7 +637,7 @@ footer.doc-foot {
       <div class="chapter-head">
         <span class="kicker">所長・エリア担当（管理者・AL）の方へ</span>
         <h2>店舗をまたいで見る</h2>
-        <p class="sub">一般スタッフができることに加え、<b>管理者権限は自エリア（所属店舗と同じエリアの全店舗）</b>、<b>AL権限は全エリア</b>のデータを横断して閲覧・入力できます。CSVインポートや店舗・スタッフマスタの編集はマスタ管理権限が必要なため、次の章でご案内する「マスタ管理者」に依頼してください。</p>
+        <p class="sub">一般スタッフができることに加え、<b>管理者権限は自エリア（所属店舗と同じエリアの全店舗）</b>、<b>AL権限は全エリア</b>のデータを横断して閲覧・入力できます。店舗・エリア名の編集はマスタ管理権限が必要なため、次の章でご案内する「マスタ管理者」に依頼してください（AL・管理者は、スタッフの編集とCSVインポートができます）。</p>
       </div>
 
       <div class="role-banner">
@@ -696,7 +696,7 @@ footer.doc-foot {
 
       <h3 class="item-title">運用上の注意 <span class="tag">NOTE</span></h3>
       <ul class="plain">
-        <li>「店舗・スタッフ管理」タブは表示されません。CSVインポート、店舗の追加・編集、スタッフの追加・編集・権限変更が必要な場合は、マスタ管理者にご依頼ください。</li>
+        <li>「店舗・スタッフ管理」タブとCSVインポートは表示されません。スタッフの追加・編集や、CSVインポートが必要な場合は、所長・チーフ（管理者）またはマスタ管理者にご依頼ください。</li>
         <li>Googleアカウントが未登録のうちは、自店舗だけでなく全店舗のデータが見える状態です（管理者と同じ扱い）。自店舗のみの表示にするには、マスタ管理者にGoogleアカウントの登録（人事名簿からの一括登録でも可）を依頼してください。</li>
       </ul>
     </section>
@@ -787,6 +787,17 @@ footer.doc-foot {
       <div class="callout tip">
         <span class="glyph">i</span>
         <p><strong>エリアは営業日報CSVの取り込み時にも自動で反映されます。</strong>CSVの「エリア名」列の値が店舗マスタ側で未設定、または前回取り込み時と異なる場合は、取り込みのたびに最新の値へ自動で更新されます。手動で直したい場合はここから編集してください。</p>
+      </div>
+      <div class="callout tip">
+        <span class="glyph">i</span>
+        <p><strong>スタッフ管理は、マスタ管理のほか、AL・管理者も使えます（範囲と権限レベルに制限があります）。</strong></p>
+        <ul class="plain">
+          <li><b>管理者</b>：自エリアの店舗に所属するスタッフだけ。付けられる権限は「一般」「管理者」まで。</li>
+          <li><b>AL</b>：全エリアのスタッフ（本部所属を除く）。付けられる権限は「一般」「管理者」「AL」まで。</li>
+          <li>AL・管理者は、<b>「マスタ管理」権限の付与、本部所属のスタッフの登録・編集、自分より上の権限のスタッフの編集・削除、ご自身の行の編集・削除</b>はできません（マスタ管理のみ）。行が操作できないときは「編集不可」と表示されます。</li>
+          <li>スタッフの氏名・所属店舗を直したときの過去データの修正は、閲覧できる範囲の店舗の分だけです。</li>
+          <li>Googleアカウント（メール）の登録・変更も、同じ範囲・権限レベルの中で行えます。<b>人事名簿からの一括登録は、マスタ管理のみ</b>です。</li>
+        </ul>
       </div>
       <p><strong>スタッフ管理</strong></p>
       <ul class="plain">

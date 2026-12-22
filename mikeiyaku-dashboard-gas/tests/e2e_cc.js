@@ -1,0 +1,22 @@
+const path=require('path'),fs=require('fs'),{execSync}=require('child_process');const {chromium}=require(path.join(execSync('npm root -g').toString().trim(),'playwright'));const {make,Spreadsheet,BASE}=require('./gas.js');
+const H=['リセール','STS','成約PAX','月','対象年月日','営業所コード','社員番号','社員名','未成約理由(大)','都市コード','種別','出発年月','旅行目的(小)','接客方法','HIS利用歴','詳細','ACT日','ACT内容','備考','記録番号','最終アクション日','対応状況','予約番号','次回ACT・進捗★手入力','相談予約No☆自動反映','名前☆自動反映','連絡先☆自動反映'];
+const ss=new Spreadsheet('m');const props={};const sb=make({ss,props,user:'a@c.jp',now:Date.UTC(2026,10,17,3)});sb.load(['InitSheet.gs','Code.gs']);sb.ev('buildAllSheets_')();ss.sheets['スタッフマスタ'].appendRow(['HQ','9','M','a@c.jp','マスタ管理',true]);
+const N='水戸コムボックス310';const sh=ss.sheets[N];for(let i=0;i<3;i++){const r=H.map(()=>'');r[3]='11';r[4]='2026110'+(i+1);r[5]='046';r[6]='1';r[7]='水戸A';r[9]='C'+i;r[11]='202701';sh.appendRow(r)}
+(async()=>{const b=await chromium.launch();const problems=[];const expect=(c,m)=>{if(!c)problems.push(m)};
+ const open=async(label)=>{const p=await b.newPage({viewport:{width:1280,height:900}});p.on('pageerror',e=>problems.push('['+label+'] JSエラー '+e.message));p.on('dialog',d=>d.accept().catch(()=>{}));
+  await p.route('**/cdn.tailwindcss.com/**',r=>r.fulfill({contentType:'text/javascript',body:''}));await p.route('**/font-awesome/**',r=>r.fulfill({contentType:'text/css',body:''}));await p.route('**/chart.umd.min.js',r=>r.fulfill({contentType:'text/javascript',body:'window.Chart=function(){this.destroy=function(){};this.update=function(){};};'}));
+  await p.exposeFunction('__gasCall',(n,a)=>{try{return JSON.stringify({value:sb.call(n,...JSON.parse(a))})}catch(e){return JSON.stringify({__throw:e.message})}});
+  const shim=`<script>(function(){function mk(s,f){return new Proxy({},{get:function(_,n){if(n==='withSuccessHandler')return function(fn){return mk(fn,f)};if(n==='withFailureHandler')return function(fn){return mk(s,fn)};return function(){var a=[].slice.call(arguments);window.__gasCall(n,JSON.stringify(a)).then(function(t){var r=JSON.parse(t);setTimeout(function(){if(r.__throw){if(f)f(new Error(r.__throw))}else if(s)s(r.value)},5)})}}})}window.google={script:{run:mk(null,null)}};window.__toasts=[];})();</script>`;
+  await p.setContent(fs.readFileSync(BASE+'Index.html','utf8').replace("<?!= include('Javascript'); ?>",shim+fs.readFileSync(BASE+'Javascript.html','utf8')),{waitUntil:'load'});await p.waitForTimeout(1500);
+  await p.evaluate(()=>{const o=showToast;window.showToast=function(m,t){window.__toasts.push(m);return o.apply(this,arguments)}});return p};
+ const A=await open('A'),B=await open('B');
+ const cell=async(p)=>p.evaluate((n)=>allDataCache.find(r=>r.__sheetName===n&&r.__rowIndex===2)['ACT内容'],N);
+ const stage=async(p,v)=>p.evaluate(([n,v])=>{stageChange(n,2,'ACT内容',v);return Object.keys(pendingChanges).length},[N,v]);
+ const save=async(p)=>{await p.evaluate(()=>onSavePendingChanges());await p.waitForTimeout(700)};
+ const last=async(p)=>p.evaluate(()=>window.__toasts[window.__toasts.length-1]);
+ expect(await stage(A,'Aの入力')===1,'A: 保存待ち');expect(await stage(B,'Bの入力')===1,'B: 保存待ち');
+ await save(A);console.log('A:',await last(A));expect(sh.getRange(2,18).getValue()==='Aの入力','Aの保存');
+ await save(B);const t=await last(B);console.log('B(衝突):',t);expect(/他の方が先に/.test(t)&&/Aの入力/.test(t),'Bに衝突の案内');expect(sh.getRange(2,18).getValue()==='Aの入力','Aの内容が消えた');
+ expect(await cell(B)==='Aの入力','Bの画面が最新になっていない: '+await cell(B));expect(await B.evaluate(()=>Object.keys(pendingChanges).length)===1,'Bの保存待ちが消えた（残すべき）');
+ await save(B);console.log('B(確認後に再保存):',await last(B));expect(sh.getRange(2,18).getValue()==='Bの入力','再保存で上書きできない');expect(await B.evaluate(()=>Object.keys(pendingChanges).length)===0,'保存待ちが残る');
+ await A.close();await B.close();await b.close();console.log('問題',problems.length);problems.forEach(x=>console.log('  '+x));process.exit(problems.length?1:0)})();

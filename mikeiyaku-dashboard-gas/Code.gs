@@ -517,7 +517,10 @@ function getCurrentUserContext_() {
     areaMissing: areaMissing,
     scopeLabel: scopeLabel,
     canViewAllStores: scope === 'all',
-    canImportCsv: role === ROLE_MASTER,
+    // CSV取込・スタッフ編集は、マスタ管理のほか、スタッフマスタに登録済みのAL・管理者もできる。
+    // スタッフマスタに登録が無い人（未登録のためALと同じ扱いになっている人）は、閲覧・入力だけで、これらはできない。
+    canImportCsv: role === ROLE_MASTER || (!!matched && (role === ROLE_AL || role === ROLE_MANAGER)),
+    canEditStaff: role === ROLE_MASTER || (!!matched && (role === ROLE_AL || role === ROLE_MANAGER)),
     canManageMaster: role === ROLE_MASTER
   };
 }
@@ -1473,7 +1476,7 @@ function lockedEndpoint_(fn) {
  * 「is not a function」という分かりにくいエラーになるため、
  * 画面側から版数を確認できるようにしている。
  */
-const SERVER_VERSION = '2026-11-18';
+const SERVER_VERSION = '2026-12-22';
 
 /**
  * サーバー側の版数を返す。画面側は、自分が期待する版数と一致するかを起動時に確認する。
@@ -1485,9 +1488,62 @@ function getServerVersion() {
 
 /** CSV取込の権限チェック（テキスト・Excelブックの両方から使う） */
 function assertCanImportCsv_() {
-  if (!getCurrentUserContext_().canImportCsv) {
-    throw new Error(permissionDeniedMessage_('CSVインポート', getCurrentUserContext_()));
+  const ctx = getCurrentUserContext_();
+  if (!ctx.canImportCsv) {
+    throw new Error(permissionDeniedMessage_('CSVインポート', ctx, STAFF_EDIT_ROLES_TEXT));
   }
+}
+
+/** スタッフの編集・CSV取込ができる権限の案内文 */
+const STAFF_EDIT_ROLES_TEXT = '「マスタ管理」「AL」「管理者」（スタッフマスタに登録済みの方）';
+
+/** スタッフ編集の権限確認（マスタ管理・登録済みのAL・管理者） */
+function assertCanEditStaff_() {
+  const ctx = getCurrentUserContext_();
+  if (!ctx.canEditStaff) {
+    throw new Error(permissionDeniedMessage_('スタッフの編集', ctx, STAFF_EDIT_ROLES_TEXT));
+  }
+  return ctx;
+}
+
+/** 権限の強さ（数字が大きいほど強い） */
+function roleRank_(role) {
+  return ({ '一般': 0, '管理者': 1, 'AL': 2, 'マスタ管理': 3 })[role] || 0;
+}
+
+/** その権限のスタッフが付けられる権限レベル（マスタ以外は、自分以下で「マスタ管理」は付けられない） */
+function assignableRoles_(ctx) {
+  if (ctx.canManageMaster) return [ROLE_GENERAL, ROLE_MANAGER, ROLE_AL, ROLE_MASTER];
+  const limit = roleRank_(ctx.role);
+  return [ROLE_GENERAL, ROLE_MANAGER, ROLE_AL].filter(function (r) { return roleRank_(r) <= limit; });
+}
+
+/**
+ * スタッフ1人の行（所属店舗・権限）を、この人が編集してよいかを判定する（例外は投げない）。
+ * マスタ管理は常に可。AL・管理者は、閲覧できる範囲（全エリア／自エリア）の店舗に所属し、
+ * かつ自分以下の権限のスタッフだけ。本部所属はマスタ管理のみ。
+ * @return {string} 編集できないときはその理由。編集できるときは空文字
+ */
+function staffEditDenialReason_(ctx, officeCode, role, shopByCode, rowAccount) {
+  if (ctx.canManageMaster) return '';
+  if (!ctx.canEditStaff) return 'スタッフの編集権限がありません。';
+  // 自分自身の行は、マスタ以外は編集・削除できない（行を消す・アドレスを外すと「未登録」扱いになり、権限が変わってしまうため）
+  if (rowAccount && ctx.email && String(rowAccount).trim().toLowerCase() === String(ctx.email).trim().toLowerCase()) {
+    return 'ご自身の登録は、ご自身では編集・削除できません。マスタ管理者に依頼してください。';
+  }
+  if (isHqOfficeCode_(officeCode)) return '本部所属のスタッフの編集は「マスタ管理」のみです。';
+  if (!isOfficeInScope_(ctx, officeCode, shopByCode)) {
+    return (ctx.scope === 'area' ? '自エリア' : '自店舗') + 'の外のスタッフは編集できません。';
+  }
+  if (role === ROLE_MASTER) return '「マスタ管理」権限のスタッフの編集は「マスタ管理」のみです。';
+  if (roleRank_(role) > roleRank_(ctx.role)) return '自分より上の権限（' + role + '）のスタッフは編集できません。';
+  return '';
+}
+
+function shopByCodeMap_() {
+  const m = {};
+  getShopList_().forEach(function (s) { m[s.code] = s; });
+  return m;
 }
 
 /**
@@ -1637,6 +1693,15 @@ function importParsedRows_(rows) {
     const newStaffRows = []; // スタッフマスタへ追記する行（[営業所コード, 社員番号, 社員名, '', '一般', true]）
     let autoRegisteredStaffCount = 0;
 
+    // 取り込む人の権限。マスタ管理以外（AL・管理者）が取り込むときは、店舗マスタ（店舗・エリア名）を一切変えず、
+    // 店舗マスタに無い店番の行・閲覧できる範囲の外の行は取り込まずに件数を知らせる。
+    const importCtx = getCurrentUserContext_();
+    const isMasterImport = importCtx.canManageMaster;
+    const importShopByCode = shopByCodeMap_();
+    let skippedOutOfScopeCount = 0;
+    let skippedUnregisteredShopCount = 0;
+    const unregisteredShopCodes = {};
+
     const autoRegisteredShopCodes = [];
     const renamedShopNames = []; // CSVの営業所名で「未設定(店番)」から直した店舗
     const areaSyncedOfficeCodes = {}; // このバッチ内でエリア名を同期済みの営業所コード
@@ -1657,7 +1722,7 @@ function importParsedRows_(rows) {
       const code0 = normalizeOfficeCode_(getVal(rows[rr] || [], '営業所コード'));
       if (code0 && officeCodeToSheetName[code0] && !ss.getSheetByName(officeCodeToSheetName[code0])) missingCodes[code0] = true;
     }
-    if (Object.keys(missingCodes).length > 0) {
+    if (isMasterImport && Object.keys(missingCodes).length > 0) {
       const repairPlan = buildShopSheetRepairPlan_(ss);
       const blocked = [];
       repairPlan.plan.forEach(function (p) { if (missingCodes[p.code]) blocked.push(p.shopName + '（データは「' + p.fromSheet + '」に残っています）'); });
@@ -1701,7 +1766,21 @@ function importParsedRows_(rows) {
         continue;
       }
 
-      // 未登録の営業所コードは、仮の店舗名で店舗マスタへ自動登録する
+      if (!isMasterImport) {
+        const importShop = importShopByCode[officeCode];
+        if (!importShop || missingCodes[officeCode]) {
+          // 店舗マスタに無い店番、またはデータシートがまだ無い店舗：店舗の登録・準備はマスタ管理の仕事
+          skippedUnregisteredShopCount++;
+          unregisteredShopCodes[officeCode] = csvShopName || '';
+          continue;
+        }
+        if (!isShopInScope_(importCtx, importShop)) {
+          skippedOutOfScopeCount++;
+          continue;
+        }
+      }
+
+      // 未登録の営業所コードは、仮の店舗名で店舗マスタへ自動登録する（マスタ管理が取り込むときのみ）
       // （店舗・スタッフの登録は基本CSVインポートから読み取る運用のため）
       let sheetName = officeCodeToSheetName[officeCode];
       if (!sheetName) {
@@ -1711,7 +1790,7 @@ function importParsedRows_(rows) {
         if (isPlaceholderShopName_(sheetName)) {
           autoRegisteredShopCodes.push(officeCode);
         }
-      } else if (csvShopName && isPlaceholderShopName_(sheetName)) {
+      } else if (isMasterImport && csvShopName && isPlaceholderShopName_(sheetName)) {
         // 以前「未設定(店番)」で登録された店舗は、CSVの営業所名で正しい名前に直す
         const renamed = renameShopIfPlaceholder_(ss, officeCode, sheetName, csvShopName);
         if (renamed) {
@@ -1722,7 +1801,7 @@ function importParsedRows_(rows) {
       }
 
       // 同じ営業所コードについては取り込みバッチ内で1回だけ店舗マスタのエリア名を同期する
-      if (csvAreaName && !areaSyncedOfficeCodes[officeCode]) {
+      if (isMasterImport && csvAreaName && !areaSyncedOfficeCodes[officeCode]) {
         areaSyncedOfficeCodes[officeCode] = true;
         updateShopAreaFromCsv_(ss, officeCode, csvAreaName);
       }
@@ -1847,6 +1926,9 @@ function importParsedRows_(rows) {
       skippedDuplicateCount: skippedDuplicateCount,
       skippedBlankCount: skippedBlankCount,
       skippedInvalidDateCount: skippedInvalidDateCount,
+      skippedOutOfScopeCount: skippedOutOfScopeCount,
+      skippedUnregisteredShopCount: skippedUnregisteredShopCount,
+      unregisteredShopCodes: Object.keys(unregisteredShopCodes).map(function (k) { return unregisteredShopCodes[k] ? k + '（' + unregisteredShopCodes[k] + '）' : k; }),
       autoRegisteredShopCodes: autoRegisteredShopCodes,
       renamedShopNames: renamedShopNames,
       autoRegisteredStaffCount: autoRegisteredStaffCount,
@@ -2389,7 +2471,7 @@ function assertCanManageMaster_() {
  * 権限がない操作を断るときの文言。「なぜ断られたか」と「どうすれば使えるか」が分からないと、
  * 利用者は原因を探せないため、システムが認識している今のアカウントと状態を必ず添える。
  */
-function permissionDeniedMessage_(what, ctx) {
+function permissionDeniedMessage_(what, ctx, allowedText) {
   const who = ctx.email ? 'ログイン中のアカウント「' + ctx.email + '」' : 'ログイン中のアカウント（メールアドレスを確認できません）';
   let reason;
   if (ctx.identified) {
@@ -2397,7 +2479,7 @@ function permissionDeniedMessage_(what, ctx) {
   } else {
     reason = 'スタッフマスタのGoogleアカウント欄に登録が見つからない（または無効化されている）ため、AL権限（全エリアの閲覧・入力のみ）と同じ扱いになっています。';
   }
-  return what + 'は「マスタ管理」権限を持つ方のみ実行できます。\n' + who + '：' + reason + '\n' +
+  return what + 'は' + (allowedText ? allowedText + 'のみ' : '「マスタ管理」権限を持つ方のみ') + '実行できます。\n' + who + '：' + reason + '\n' +
     'マスタ管理者に登録を依頼してください。スプレッドシートを編集できる方は、メニュー' +
     '「未成約ダッシュボード」→「自分をマスタ管理者として登録」から登録できます。';
 }
@@ -3822,15 +3904,21 @@ function removeShopRowFromSummary_(ss, code) {
  */
 function getStaffMasterList() {
   try {
-    assertCanManageMaster_();
-    const master = getStaffMasterRows_();
-    const shopList = getShopList_();
+    const ctx = assertCanEditStaff_();
+    const allShops = getShopList_();
+    const shopByCode = {};
+    allShops.forEach(function (s) { shopByCode[s.code] = s; });
+    // マスタ以外は、閲覧できる範囲の店舗のスタッフだけを扱う（本部所属は含めない）
+    const inScopeStaff = function (s) { return ctx.canManageMaster || (!isHqOfficeCode_(s.officeCode) && isOfficeInScope_(ctx, s.officeCode, shopByCode)); };
+    const masterAll = getStaffMasterRows_();
+    const master = masterAll.filter(inScopeStaff);
+    const shopList = ctx.canManageMaster ? allShops : filterShopsByScope_(allShops, ctx);
     const shopNameByCode = {};
     shopList.forEach(function (s) { shopNameByCode[s.code] = s.name; });
 
     const masterKeys = {};       // 社員番号が無い人向けのフォールバック（社員番号＋社員名の組）
     const masterKeysByNo = {};   // 社員番号がある場合はこちらを優先して使う（社員番号だけで本人とみなす）
-    master.forEach(function (s) {
+    masterAll.forEach(function (s) { // 登録済みかどうかは、見えない範囲のスタッフも含めて判定する
       masterKeys[employeeKey_(s.employeeNo, s.employeeName)] = true;
       const no = canonicalKeyPart_(s.employeeNo);
       if (no) masterKeysByNo[no] = true;
@@ -3877,9 +3965,13 @@ function getStaffMasterList() {
           employeeName: s.employeeName,
           googleAccount: s.googleAccount,
           role: s.role,
-          active: s.active
+          active: s.active,
+          editable: staffEditDenialReason_(ctx, s.officeCode, s.role, shopByCode, s.googleAccount) === ''
         };
       }),
+      // この人が付けられる権限レベル・選べる所属店舗（マスタ以外は閲覧できる範囲の店舗だけ）
+      assignableRoles: assignableRoles_(ctx),
+      shops: shopList.map(function (s) { return { code: s.code, name: s.name, area: s.area || '', active: true }; }),
       unregistered: Object.keys(unregisteredMap).map(function (k) { return unregisteredMap[k]; })
     };
   } catch (err) {
@@ -3899,11 +3991,15 @@ function addStaffMaster(officeCode, employeeNo, employeeName, googleAccount, rol
 /** addStaffMaster の本体（同時実行制御は上の公開関数で行う。直接呼ばないこと） */
 function addStaffMasterImpl_(officeCode, employeeNo, employeeName, googleAccount, role) {
   try {
-    assertCanManageMaster_();
+    const actor = assertCanEditStaff_();
     officeCode = String(officeCode || '').trim();
     employeeName = String(employeeName || '').trim();
     googleAccount = String(googleAccount || '').trim();
     role = normalizeRole_(role);
+    {
+      const denial = staffEditDenialReason_(actor, isHqOfficeCode_(officeCode) ? HQ_OFFICE_CODE : officeCode, role, shopByCodeMap_());
+      if (denial) throw new Error(denial);
+    }
     if (!officeCode || !employeeName) {
       throw new Error('所属店舗と社員名は必須です。');
     }
@@ -3939,7 +4035,7 @@ function addStaffMasterImpl_(officeCode, employeeNo, employeeName, googleAccount
     if (!sheet) {
       throw new Error(setupRequiredMessage_('スタッフマスタ'));
     }
-    assertNotLockingSelfOut_(existing.concat([{ active: true, role: role, googleAccount: googleAccount }]));
+    if (actor.canManageMaster) assertNotLockingSelfOut_(existing.concat([{ active: true, role: role, googleAccount: googleAccount }]));
     sheet.appendRow([officeCode, normalizeEmployeeNo_(employeeNo), safeCell_(employeeName), safeCell_(googleAccount), role, true]);
 
     return { success: true, warning: managerAreaWarning_(role, officeCode) };
@@ -3958,7 +4054,7 @@ function updateStaffMaster(rowIndex, officeCode, employeeNo, employeeName, googl
 /** updateStaffMaster の本体（同時実行制御は上の公開関数で行う。直接呼ばないこと） */
 function updateStaffMasterImpl_(rowIndex, officeCode, employeeNo, employeeName, googleAccount, role, expectedStaff) {
   try {
-    assertCanManageMaster_();
+    const actor = assertCanEditStaff_();
     const rIdx = parseInt(rowIndex, 10);
     if (isNaN(rIdx) || rIdx < 2) {
       throw new Error('不正な行番号です: ' + rowIndex);
@@ -3994,13 +4090,21 @@ function updateStaffMasterImpl_(rowIndex, officeCode, employeeNo, employeeName, 
     }
     const before = existing.find(function (s) { return s.rowIndex === rIdx; });
     assertStaffRowIdentity_(before, expectedStaff);
+    {
+      // 変更前の行（所属・権限）と、変更後の内容の両方が、この人の編集できる範囲であること
+      const byCode = shopByCodeMap_();
+      const d1 = staffEditDenialReason_(actor, before.officeCode, before.role, byCode, before.googleAccount);
+      if (d1) throw new Error(d1);
+      const d2 = staffEditDenialReason_(actor, officeCode, role, byCode);
+      if (d2) throw new Error(d2);
+    }
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(STAFF_MASTER_SHEET_NAME);
     if (!sheet) {
       throw new Error('「スタッフマスタ」シートが見つかりません。');
     }
-    assertNotLockingSelfOut_(existing.map(function (s) {
+    if (actor.canManageMaster) assertNotLockingSelfOut_(existing.map(function (s) {
       return s.rowIndex === rIdx ? { active: s.active, role: role, googleAccount: googleAccount } : s;
     }));
     setValuesSafe_(sheet.getRange(rIdx, 1, 1, 5), [[officeCode, employeeNo === undefined || employeeNo === null ? '' : employeeNo, employeeName, googleAccount, role]]);
@@ -4012,7 +4116,7 @@ function updateStaffMasterImpl_(rowIndex, officeCode, employeeNo, employeeName, 
     if (before && (before.employeeName !== employeeName || before.officeCode !== officeCode)) {
       updatedRecordCount = applyStaffRenameOrTransfer_(
         before.officeCode, before.employeeNo, before.employeeName,
-        officeCode, employeeName
+        officeCode, employeeName, undefined, actor
       );
     }
 
@@ -4036,7 +4140,7 @@ function updateStaffMasterImpl_(rowIndex, officeCode, employeeNo, employeeName, 
  *   統合するmergeUnregisteredStaff用）。省略時は社員番号には触れない（従来どおり）。
  * @return {number} 修正した過去データの件数
  */
-function applyStaffRenameOrTransfer_(beforeOfficeCode, beforeEmployeeNo, beforeEmployeeName, afterOfficeCode, afterEmployeeName, afterEmployeeNo) {
+function applyStaffRenameOrTransfer_(beforeOfficeCode, beforeEmployeeNo, beforeEmployeeName, afterOfficeCode, afterEmployeeName, afterEmployeeNo, restrictCtx) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const shopList = getShopList_();
   const lastCol = HEADERS_MAIN.length;
@@ -4055,6 +4159,8 @@ function applyStaffRenameOrTransfer_(beforeOfficeCode, beforeEmployeeNo, beforeE
   const rowsToAppend = [];
 
   shopList.forEach(function (shop) {
+    // マスタ以外の人が行う場合は、閲覧できる範囲の店舗のデータだけを書き換える
+    if (restrictCtx && !restrictCtx.canManageMaster && !isShopInScope_(restrictCtx, shop)) return;
     const sheet = ss.getSheetByName(shop.name);
     if (!sheet) return;
     const lastRow = sheet.getLastRow();
@@ -4142,7 +4248,7 @@ function mergeUnregisteredStaff(sourceOfficeCode, sourceEmployeeNo, sourceEmploy
 /** mergeUnregisteredStaff の本体（同時実行制御は上の公開関数で行う。直接呼ばないこと） */
 function mergeUnregisteredStaffImpl_(sourceOfficeCode, sourceEmployeeNo, sourceEmployeeName, targetRowIndex, expectedTarget) {
   try {
-    assertCanManageMaster_();
+    const actor = assertCanEditStaff_();
     sourceOfficeCode = normalizeOfficeCode_(sourceOfficeCode);
     sourceEmployeeNo = normalizeEmployeeNo_(sourceEmployeeNo);
     sourceEmployeeName = String(sourceEmployeeName || '').trim();
@@ -4159,6 +4265,13 @@ function mergeUnregisteredStaffImpl_(sourceOfficeCode, sourceEmployeeNo, sourceE
       throw new Error('統合先のスタッフが見つかりません。');
     }
     assertStaffRowIdentity_(target, expectedTarget);
+    {
+      const byCode = shopByCodeMap_();
+      const d1 = staffEditDenialReason_(actor, target.officeCode, target.role, byCode, target.googleAccount);
+      if (d1) throw new Error('統合先：' + d1);
+      const d2 = staffEditDenialReason_(actor, sourceOfficeCode, ROLE_GENERAL, byCode);
+      if (d2) throw new Error('統合元：' + d2);
+    }
     if (canonicalKeyPart_(target.employeeNo) === canonicalKeyPart_(sourceEmployeeNo) &&
         target.employeeName === sourceEmployeeName && target.officeCode === sourceOfficeCode) {
       throw new Error('統合元と統合先が同じです。');
@@ -4166,7 +4279,7 @@ function mergeUnregisteredStaffImpl_(sourceOfficeCode, sourceEmployeeNo, sourceE
 
     const updatedRecordCount = applyStaffRenameOrTransfer_(
       sourceOfficeCode, sourceEmployeeNo, sourceEmployeeName,
-      target.officeCode, target.employeeName, target.employeeNo
+      target.officeCode, target.employeeName, target.employeeNo, actor
     );
 
     return { success: true, updatedRecordCount: updatedRecordCount, target: target };
@@ -4516,7 +4629,7 @@ function deleteStaffMaster(rowIndex, expectedStaff) {
 /** deleteStaffMaster の本体（同時実行制御は上の公開関数で行う。直接呼ばないこと） */
 function deleteStaffMasterImpl_(rowIndex, expectedStaff) {
   try {
-    assertCanManageMaster_();
+    const actor = assertCanEditStaff_();
     const rIdx = parseInt(rowIndex, 10);
     if (isNaN(rIdx) || rIdx < 2) {
       throw new Error('不正な行番号です: ' + rowIndex);
@@ -4528,8 +4641,13 @@ function deleteStaffMasterImpl_(rowIndex, expectedStaff) {
       throw new Error('「スタッフマスタ」シートが見つかりません。');
     }
     const staffRows = getStaffMasterRows_();
-    assertStaffRowIdentity_(staffRows.filter(function (s) { return s.rowIndex === rIdx; })[0], expectedStaff);
-    assertNotLockingSelfOut_(staffRows.filter(function (s) { return s.rowIndex !== rIdx; }));
+    const target = staffRows.filter(function (s) { return s.rowIndex === rIdx; })[0];
+    assertStaffRowIdentity_(target, expectedStaff);
+    {
+      const d = staffEditDenialReason_(actor, target.officeCode, target.role, shopByCodeMap_(), target.googleAccount);
+      if (d) throw new Error(d);
+    }
+    if (actor.canManageMaster) assertNotLockingSelfOut_(staffRows.filter(function (s) { return s.rowIndex !== rIdx; }));
     sheet.deleteRow(rIdx);
 
     return { success: true };

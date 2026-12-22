@@ -335,7 +335,7 @@
             <i class="fa-solid fa-rotate-right"></i>
           </button>
           <span class="w-px h-6 bg-slate-200 mx-1"></span>
-          <button id="btn-open-csv-modal" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2 text-sm font-semibold shadow" title="CSVインポートはマスタ管理権限のみ利用できます">
+          <button id="btn-open-csv-modal" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2 text-sm font-semibold shadow" title="CSVインポートはマスタ管理・AL・管理者（スタッフマスタに登録済みの方）が利用できます">
             <i class="fa-solid fa-file-csv"></i> CSVインポート
           </button>
           <button id="btn-open-modal" class="bg-blue-700 hover:bg-blue-800 text-white rounded-lg px-4 py-2 text-sm font-semibold shadow">
@@ -476,9 +476,9 @@
 
     <!-- ============ タブ4: 店舗・スタッフ管理 ============ -->
     <section id="tab-panel-admin" class="tab-panel hidden space-y-5">
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <!-- 店舗管理 -->
-        <div class="bg-white rounded-xl shadow p-4">
+      <div id="admin-top-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- 店舗管理（マスタ管理のみ） -->
+        <div class="master-only bg-white rounded-xl shadow p-4">
           <div class="flex items-center justify-between mb-3">
             <h2 class="text-base font-bold text-slate-800"><i class="fa-solid fa-store text-blue-600"></i> 店舗管理</h2>
             <button id="btn-open-shop-modal" class="bg-blue-700 hover:bg-blue-800 text-white rounded-lg px-3 py-1.5 text-xs font-semibold shadow">
@@ -551,8 +551,8 @@
         </div>
       </div>
 
-      <!-- ============ 人事名簿からのメールアドレス一括登録 ============ -->
-      <div class="bg-white rounded-xl shadow p-4">
+      <!-- ============ 人事名簿からのメールアドレス一括登録（マスタ管理のみ） ============ -->
+      <div class="master-only bg-white rounded-xl shadow p-4">
         <h2 class="text-base font-bold text-slate-800 mb-1"><i class="fa-solid fa-envelope text-blue-600"></i> メールアドレスの一括登録（人事名簿）</h2>
         <p class="text-xs text-slate-500 mb-3">
           人事名簿（CSV または Excel）の「担当者NO」「社員番号」とスタッフの社員番号を突き合わせ、Googleアカウント欄をまとめて登録します。
@@ -571,8 +571,8 @@
         <div id="staff-email-result" class="hidden text-xs mt-3"></div>
       </div>
 
-      <!-- ============ 取り込み済みデータの整理 ============ -->
-      <div class="bg-white rounded-xl shadow p-4">
+      <!-- ============ 取り込み済みデータの整理（マスタ管理のみ） ============ -->
+      <div class="master-only bg-white rounded-xl shadow p-4">
         <h2 class="text-base font-bold text-slate-800 mb-1"><i class="fa-solid fa-broom text-slate-500"></i> 取り込み済みデータの整理</h2>
         <p class="text-xs text-slate-500 mb-4">同じCSVを重ねて取り込んだために増えてしまった行を整理します。</p>
 
@@ -897,7 +897,7 @@
             <option value="一般">一般（自店舗のみ閲覧・入力）</option>
             <option value="管理者">管理者（自エリアのみ閲覧・入力）</option>
             <option value="AL">AL（全エリア閲覧・入力）</option>
-            <option value="マスタ管理">マスタ管理（すべての権限：CSV取込・マスタ編集など）</option>
+            <option value="マスタ管理">マスタ管理（すべての権限：店舗・エリア編集・CSV取込・マスタ編集など）</option>
           </select>
           <p class="text-xs text-slate-400 mt-1">「一般」以外を選ぶ場合、Googleアカウントの登録が必須です。本部所属は「AL」「マスタ管理」のみ選べます。「管理者」の範囲は、所属店舗のエリアで決まります。</p>
         </div>
