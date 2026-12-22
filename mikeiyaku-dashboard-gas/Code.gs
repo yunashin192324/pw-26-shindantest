@@ -1476,7 +1476,7 @@ function lockedEndpoint_(fn) {
  * 「is not a function」という分かりにくいエラーになるため、
  * 画面側から版数を確認できるようにしている。
  */
-const SERVER_VERSION = '2026-12-22';
+const SERVER_VERSION = '2026-12-23';
 
 /**
  * サーバー側の版数を返す。画面側は、自分が期待する版数と一致するかを起動時に確認する。
@@ -4158,9 +4158,19 @@ function applyStaffRenameOrTransfer_(beforeOfficeCode, beforeEmployeeNo, beforeE
   let updatedCount = 0;
   const rowsToAppend = [];
 
+  // マスタ以外の人が行う場合、閲覧できる範囲の外の店舗では「氏名の修正」だけを行い、行の移動・社員番号の変更はしない。
+  // （氏名を直さないと、個人別サマリで同じ人が旧名と新名の2人に分かれてしまうため）
+  // 別人の実績名を変えてしまわないよう、社員番号と変更前の氏名の両方が一致する行だけを直し、
+  // 同じ社員番号を持つ別のスタッフが登録されているときは、範囲外には一切触れない。
+  const beforeNoKey = canonicalKeyPart_(beforeEmployeeNo);
+  const canRenameOutside = !changeEmployeeNo && !!beforeNoKey && !!beforeEmployeeName && beforeEmployeeName !== afterEmployeeName &&
+    !getStaffMasterRows_().some(function (s) {
+      return canonicalKeyPart_(s.employeeNo) === beforeNoKey && s.employeeName !== afterEmployeeName;
+    });
+
   shopList.forEach(function (shop) {
-    // マスタ以外の人が行う場合は、閲覧できる範囲の店舗のデータだけを書き換える
-    if (restrictCtx && !restrictCtx.canManageMaster && !isShopInScope_(restrictCtx, shop)) return;
+    const outside = !!restrictCtx && !restrictCtx.canManageMaster && !isShopInScope_(restrictCtx, shop);
+    if (outside && !canRenameOutside) return;
     const sheet = ss.getSheetByName(shop.name);
     if (!sheet) return;
     const lastRow = sheet.getLastRow();
@@ -4180,6 +4190,13 @@ function applyStaffRenameOrTransfer_(beforeOfficeCode, beforeEmployeeNo, beforeE
       if (!isMatch) return;
 
       const rIdx = i + 2;
+      if (outside) {
+        if (empName === beforeEmployeeName) {
+          setTextCell_(sheet, rIdx, COL_EMPNAME, afterEmployeeName);
+          updatedCount++;
+        }
+        return;
+      }
       const empNoNeedsUpdate = changeEmployeeNo && canonicalKeyPart_(row[IDX_EMPNO]) !== canonicalKeyPart_(afterEmployeeNo);
 
       if (canMoveSheet && shop.code !== afterOfficeCode) {

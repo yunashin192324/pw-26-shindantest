@@ -236,7 +236,7 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 
 // 画面側が前提としているサーバー（Code.gs）の版数。Code.gs の SERVER_VERSION と対で更新する。
-const REQUIRED_SERVER_VERSION = '2026-12-22';
+const REQUIRED_SERVER_VERSION = '2026-12-23';
 
 /**
  * Code.gs が画面と同じ版数まで更新されているか確認する。
@@ -802,7 +802,7 @@ function initTabs() {
       // 店舗・スタッフ管理タブは開くたびに最新状態を取得する（頻繁に変わる画面ではないため）
       if (btn.dataset.tab === 'admin') {
         loadAdminData();
-        loadRestorableArchives();
+        if (currentUserContext.canManageMaster) loadRestorableArchives(); // 退避済みの期の一覧はマスタ管理のみ
       }
     });
   });
