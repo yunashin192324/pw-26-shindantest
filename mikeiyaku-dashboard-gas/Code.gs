@@ -251,7 +251,8 @@ function canonicalKeyPart_(value) {
  * スタッフマスタへ重複して自動登録されたりする。
  */
 function employeeKey_(empNo, empName) {
-  return canonicalKeyPart_(empNo) + '_' + String(empName === null || empName === undefined ? '' : empName).trim();
+  // 「山田 太郎」「山田　太郎」「山田太郎」のような空白・全角半角の違いは、同じ人として扱う
+  return canonicalKeyPart_(empNo) + '_' + normalizeForMatch_(empName);
 }
 
 /**
@@ -1396,12 +1397,12 @@ function htmlCellToText_(cell) {
  * ・「対象年月日」から「月」列を自動導出し、リセール／STS／予約番号等の管理列は空欄（未対応）として投入する。
  * @param {string} csvText CSVファイルの中身（テキスト）
  */
-function importUncontractedCsv(csvText) {
-  return lockedEndpoint_(function () { return importUncontractedCsvImpl_(csvText); });
+function importUncontractedCsv(csvText, fileName) {
+  return lockedEndpoint_(function () { return importUncontractedCsvImpl_(csvText, fileName); });
 }
 
 /** importUncontractedCsv の本体（同時実行制御は上の公開関数で行う。直接呼ばないこと） */
-function importUncontractedCsvImpl_(csvText) {
+function importUncontractedCsvImpl_(csvText, fileName) {
   try {
     assertCanImportCsv_();
 
@@ -1415,7 +1416,7 @@ function importUncontractedCsvImpl_(csvText) {
     if (!rows || rows.length === 0) {
       throw new Error('ファイルの解析結果が空でした。');
     }
-    return importParsedRows_(rows);
+    return importParsedRows_(rows, fileName);
   } catch (err) {
     return { success: false, error: err.message, detail: err.stack };
   }
@@ -1476,7 +1477,7 @@ function lockedEndpoint_(fn) {
  * 「is not a function」という分かりにくいエラーになるため、
  * 画面側から版数を確認できるようにしている。
  */
-const SERVER_VERSION = '2026-12-23';
+const SERVER_VERSION = '2026-12-24';
 
 /**
  * サーバー側の版数を返す。画面側は、自分が期待する版数と一致するかを起動時に確認する。
@@ -1569,7 +1570,7 @@ function importUncontractedWorkbookImpl_(base64Data, fileName, mimeType) {
     if (!rows || rows.length === 0) {
       throw new Error('Excelブックの中身が空でした。1枚目のシートにデータが入っているかご確認ください。');
     }
-    return importParsedRows_(rows);
+    return importParsedRows_(rows, fileName);
   } catch (err) {
     return { success: false, error: err.message, detail: err.stack };
   }
@@ -1645,7 +1646,7 @@ function workbookCellToText_(value) {
  * 解析済みの行配列（1行目以降に見出し行を含む）を店舗シートへ投入する。
  * CSVからでもExcelブックからでも、ここから先の処理は共通。
  */
-function importParsedRows_(rows) {
+function importParsedRows_(rows, fileName) {
   try {
 
     // ヘッダー行（「対象年月日」というセルを含む行）を自動検出する。
@@ -1685,10 +1686,17 @@ function importParsedRows_(rows) {
     getShopList_().forEach(function (s) { officeCodeToSheetName[s.code] = s.name; });
 
     // スタッフマスタの既存キー（社員番号_社員名）を先に読み込んでおく（自動登録の重複防止）
-    const staffMasterKeys = {};
+    const staffNameByKey = {};     // 社員番号＋氏名のキー → スタッフマスタの氏名（CSVの表記の違いをそろえるため）
+    const staffOfficesByNo = {};   // 社員番号 → いまの所属店舗（異動した人の重複判定用）
     getStaffMasterRows_().forEach(function (s) {
-      staffMasterKeys[employeeKey_(s.employeeNo, s.employeeName)] = true;
+      const k = employeeKey_(s.employeeNo, s.employeeName);
+      if (!staffNameByKey[k]) staffNameByKey[k] = s.employeeName;
+      const no = canonicalKeyPart_(s.employeeNo);
+      if (!no) return;
+      if (!staffOfficesByNo[no]) staffOfficesByNo[no] = [];
+      if (staffOfficesByNo[no].indexOf(s.officeCode) === -1) staffOfficesByNo[no].push(s.officeCode);
     });
+    const newStaffByKey = {};      // スタッフマスタに無い人（実際に行を取り込むときだけ登録する）
     const staffMasterSheet = ss.getSheetByName(STAFF_MASTER_SHEET_NAME);
     const newStaffRows = []; // スタッフマスタへ追記する行（[営業所コード, 社員番号, 社員名, '', '一般', true]）
     let autoRegisteredStaffCount = 0;
@@ -1807,13 +1815,14 @@ function importParsedRows_(rows) {
       }
 
       const empNo = normalizeEmployeeNo_(getVal(row, '社員番号'));
-      const empName = getVal(row, '社員名');
+      let empName = getVal(row, '社員名');
       if (empName || empNo) {
         const staffKey = employeeKey_(empNo, empName);
-        if (!staffMasterKeys[staffKey]) {
-          staffMasterKeys[staffKey] = true;
-          newStaffRows.push([officeCode, empNo, empName, '', ROLE_GENERAL, true]);
-          autoRegisteredStaffCount++;
+        if (staffNameByKey[staffKey] !== undefined) {
+          empName = staffNameByKey[staffKey]; // 空白・全角半角だけの違いは、登録済みの氏名にそろえる
+        } else {
+          staffNameByKey[staffKey] = empName;
+          newStaffByKey[staffKey] = [officeCode, empNo, empName, '', ROLE_GENERAL, true];
         }
       }
 
@@ -1852,17 +1861,33 @@ function importParsedRows_(rows) {
       rowsBySheet[sheetName].push(newRow);
     }
 
-    if (newStaffRows.length > 0 && staffMasterSheet) {
-      const staffStartRow = staffMasterSheet.getLastRow() + 1;
-      ensureRowCapacity_(staffMasterSheet, staffStartRow + newStaffRows.length - 1);
-      setValuesSafe_(staffMasterSheet.getRange(staffStartRow, 1, newStaffRows.length, 6), newStaffRows);
-    }
-
     // 重複判定キー：対象年月日＋営業所コード＋社員番号＋都市コード＋出発年月
     // シート上では「046」が数値46として保存されるため、必ず正規化してから突き合わせる
     const buildKey = function (row) {
       return [normalizeTargetDate_(row[4]), row[5], row[6], row[9], row[11]].map(canonicalKeyPart_).join('｜');
     };
+
+    // 異動した人の実績は、異動先の店舗へ移され営業所コードも変わっている。異動前と同じCSVを取り込み直したときに
+    // 二重に入らないよう、いまの所属が違う人の行は、いまの所属店舗のシートにも同じ相談が無いかを確かめる。
+    const movedKeysByOffice = {};
+    const isAlreadyMoved = function (row) {
+      const no = canonicalKeyPart_(row[6]);
+      if (!no || !staffOfficesByNo[no]) return false;
+      return staffOfficesByNo[no].some(function (office) {
+        if (office === row[5] || !importShopByCode[office]) return false;
+        if (!movedKeysByOffice[office]) {
+          movedKeysByOffice[office] = {};
+          const moved = ss.getSheetByName(importShopByCode[office].name);
+          if (moved && moved.getLastRow() >= 2) {
+            moved.getRange(2, 1, moved.getLastRow() - 1, HEADERS_MAIN.length).getValues().forEach(function (r) {
+              movedKeysByOffice[office][movedRowKey_(r)] = true;
+            });
+          }
+        }
+        return movedKeysByOffice[office][movedRowKey_(row)] === true;
+      });
+    };
+    let skippedTransferredCount = 0;
 
     Object.keys(rowsBySheet).forEach(function (sheetName) {
       const sheet = ss.getSheetByName(sheetName);
@@ -1885,11 +1910,35 @@ function importParsedRows_(rows) {
           skippedDuplicateCount++;
           return;
         }
+        if (isAlreadyMoved(row)) {
+          skippedDuplicateCount++;
+          skippedTransferredCount++;
+          return;
+        }
         existingKeys[key] = true; // 同一バッチ内での重複投入も防ぐ
         uniqueRows.push(row);
+        // スタッフの自動登録は、実際に取り込む行がある人だけ（重複で飛ばした行からは登録しない）
+        const staffKey = employeeKey_(row[6], row[7]);
+        if (newStaffByKey[staffKey]) {
+          newStaffRows.push(newStaffByKey[staffKey]);
+          delete newStaffByKey[staffKey];
+          autoRegisteredStaffCount++;
+        }
       });
       rowsBySheet[sheetName] = uniqueRows;
     });
+
+    // 取込履歴を、データを書く前に残す（途中で止まっても、入った分を後から取り消せるようにするため）
+    const importLog = startImportLog_(ss, importCtx, fileName, rowsBySheet, {
+      duplicate: skippedDuplicateCount, outOfScope: skippedOutOfScopeCount, unregisteredShop: skippedUnregisteredShopCount,
+      invalidDate: skippedInvalidDateCount, newStaff: autoRegisteredStaffCount
+    });
+
+    if (newStaffRows.length > 0 && staffMasterSheet) {
+      const staffStartRow = staffMasterSheet.getLastRow() + 1;
+      ensureRowCapacity_(staffMasterSheet, staffStartRow + newStaffRows.length - 1);
+      setValuesSafe_(staffMasterSheet.getRange(staffStartRow, 1, newStaffRows.length, 6), newStaffRows);
+    }
 
     // 店舗（シート）ごとに一括書き込み（getRange().setValues() でAPI呼び出しを最小化）
     const perSheetCounts = {};
@@ -1904,6 +1953,8 @@ function importParsedRows_(rows) {
       perSheetCounts[sheetName] = newRows.length;
       importedCount += newRows.length;
     });
+
+    finishImportLog_(importLog);
 
     // 保存期間を過ぎたデータが溜まっていれば、この取り込みのついでに履歴アーカイブへ退避する。
     // （対象年月日の列だけを見て判定するため、退避対象が無い日はほぼ負荷がかからない）
@@ -1923,7 +1974,9 @@ function importParsedRows_(rows) {
     return {
       success: true,
       importedCount: importedCount,
+      importId: importLog.id,
       skippedDuplicateCount: skippedDuplicateCount,
+      skippedTransferredCount: skippedTransferredCount,
       skippedBlankCount: skippedBlankCount,
       skippedInvalidDateCount: skippedInvalidDateCount,
       skippedOutOfScopeCount: skippedOutOfScopeCount,
@@ -1977,7 +2030,8 @@ function autoRegisterShop_(ss, officeCode, csvShopName, csvAreaName) {
   (getAllShopMasterRows_() || []).forEach(function (s) { existingNames[s.name] = true; });
   // 既に同名のシート（「スタッフマスタ」「店舗別サマリ」など、システムのシートを含む）がある名前は使わない。
   // 使うと、そのシートへお客様の行を書き込んでしまう。シート名は100文字までのため、長すぎる名前も使わない。
-  const nameUsable = csvShopName && !existingNames[csvShopName] && csvShopName.length <= 100 && !ss.getSheetByName(csvShopName);
+  const nameUsable = csvShopName && !existingNames[csvShopName] && csvShopName.length <= 100 && !ss.getSheetByName(csvShopName) &&
+    systemSheetNames_().indexOf(csvShopName) === -1;
   const placeholderName = nameUsable
     ? csvShopName
     : '未設定(' + officeCode + ')';
@@ -3421,6 +3475,291 @@ function runInitialSetupImpl_() {
   }
 }
 
+// ---- 取込履歴と、1回ぶんの取込の取り消し --------------------------------------------
+// 「取込履歴」…いつ・誰が・どのファイルを取り込み、何件入ったか（1取込＝1行）
+// 「取込明細」…取り消すときに「どの行がその取込で入ったか」を見つけるための控え。
+//              店舗のシートに列を足すと既存の環境で列がずれるため、別のシートに持つ。保管は取り消せる期間だけ。
+const IMPORT_LOG_SHEET_NAME = '取込履歴';
+const IMPORT_DETAIL_SHEET_NAME = '取込明細';
+const IMPORT_LOG_HEADERS = ['取込ID', '取込日時', '取り込んだ人', 'メール', 'ファイル名', '取込件数', '重複スキップ', '範囲外スキップ',
+  '未登録店舗スキップ', '日付不正スキップ', '新規スタッフ', '状態', '取消日時', '取消した人', '取消件数', '残した件数'];
+const IMPORT_UNDO_DAYS = 30;               // 取り消せる日数
+const IMPORT_HISTORY_LIMIT = 50;           // 画面に出す件数
+const IMPORT_DETAIL_CELL_CHARS = 40000;    // 1セルに入れる明細の長さ（スプレッドシートの上限は5万文字）
+// スタッフが入力する列（1つでも入っていれば「入力済み」とみなし、取り消しても消さない）
+const STAFF_INPUT_COLUMN_INDEXES = [0, 1, 2, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26];
+
+/** CSV由来の項目（相談の内容）を1つの文字列にする */
+function csvAttributeText_(row, withDetail) {
+  return [8, 10, 12, 13, 14].concat(withDetail ? [15] : []).map(function (i) {
+    return normalizeForMatch_(serializeCellValue_(row[i]));
+  }).join('｜');
+}
+
+/** 異動で店舗（営業所コード）が変わっても、同じ相談だと分かるキー */
+function movedRowKey_(row) {
+  return [normalizeTargetDate_(row[4]), row[6], row[9], row[11]].map(canonicalKeyPart_).join('｜') + '｜' + csvAttributeText_(row, false);
+}
+
+/** 文字列の短い照合値（FNV-1a 32ビット） */
+function shortHash_(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
+}
+
+/** 取込明細に控える1行ぶん：[対象年月日, 社員番号, 都市コード, 出発年月, 内容の照合値] */
+function importDetailEntry_(row) {
+  return [normalizeTargetDate_(row[4]), row[6], row[9], row[11]].map(canonicalKeyPart_).concat([shortHash_(csvAttributeText_(row, true))]);
+}
+
+/** 見出し付きのシートを用意する（無ければ作る）。値が数値や日付に化けないよう全列を文字列にする */
+function ensureTextSheet_(ss, name, headers) {
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) sheet = ss.insertSheet(name);
+  if (String(sheet.getRange(1, 1).getValue()) !== headers[0]) {
+    sheet.getRange(1, 1, sheet.getMaxRows(), headers.length).setNumberFormat('@');
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold').setBackground('#1c4587').setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function nowText_() {
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+}
+
+/** 取り消せる期間内の取込か（取込IDに入っている日付で判定） */
+function isWithinUndoPeriod_(importId) {
+  const m = /^IMP(\d{8})/.exec(String(importId || ''));
+  if (!m) return false;
+  const limit = new Date(Date.now() - IMPORT_UNDO_DAYS * 24 * 60 * 60 * 1000);
+  return m[1] >= Utilities.formatDate(limit, Session.getScriptTimeZone(), 'yyyyMMdd');
+}
+
+/** 取り消せる期間を過ぎた明細を消す（古い順に並んでいるので、先頭のかたまりだけを見ればよい） */
+function pruneImportDetails_(sheet) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  let n = 0;
+  while (n < ids.length && !isWithinUndoPeriod_(ids[n][0])) n++;
+  if (n === 0) return;
+  if (sheet.getMaxRows() < lastRow + 2) sheet.insertRowsAfter(sheet.getMaxRows(), lastRow + 2 - sheet.getMaxRows());
+  sheet.deleteRows(2, n);
+}
+
+/** 取込の開始を記録する。明細 → 履歴（処理中）の順に書き、データはこのあとに書き込まれる */
+function startImportLog_(ss, ctx, fileName, rowsBySheet, counts) {
+  const id = 'IMP' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMddHHmmss') + '-' +
+    ('000' + Math.floor(Math.random() * 46656).toString(36)).slice(-3);
+  const detailRows = [];
+  let total = 0;
+  Object.keys(rowsBySheet).forEach(function (sheetName) {
+    const byOffice = {};
+    rowsBySheet[sheetName].forEach(function (row) {
+      total++;
+      if (!byOffice[row[5]]) byOffice[row[5]] = [];
+      byOffice[row[5]].push(JSON.stringify(importDetailEntry_(row)));
+    });
+    Object.keys(byOffice).forEach(function (office) {
+      let chunk = [];
+      let len = 0;
+      const push = function () { if (chunk.length) detailRows.push([id, office, '[' + chunk.join(',') + ']']); chunk = []; len = 0; };
+      byOffice[office].forEach(function (text) {
+        if (len + text.length + 1 > IMPORT_DETAIL_CELL_CHARS) push();
+        chunk.push(text);
+        len += text.length + 1;
+      });
+      push();
+    });
+  });
+
+  if (detailRows.length > 0) {
+    const detail = ensureTextSheet_(ss, IMPORT_DETAIL_SHEET_NAME, ['取込ID', '営業所コード', '明細（取り消し用。編集しないでください）']);
+    pruneImportDetails_(detail);
+    const start = detail.getLastRow() + 1;
+    ensureRowCapacity_(detail, start + detailRows.length - 1);
+    setValuesSafe_(detail.getRange(start, 1, detailRows.length, 3), detailRows);
+  }
+
+  const log = ensureTextSheet_(ss, IMPORT_LOG_SHEET_NAME, IMPORT_LOG_HEADERS);
+  const rowIndex = log.getLastRow() + 1;
+  ensureRowCapacity_(log, rowIndex);
+  setValuesSafe_(log.getRange(rowIndex, 1, 1, IMPORT_LOG_HEADERS.length), [[
+    id, nowText_(), ctx.employeeName || ctx.email || '（不明）', ctx.email || '', String(fileName || '').substring(0, 200), total,
+    counts.duplicate, counts.outOfScope, counts.unregisteredShop, counts.invalidDate, counts.newStaff,
+    total > 0 ? '処理中' : '取込なし', '', '', '', ''
+  ]]);
+  return { id: id, sheet: log, rowIndex: rowIndex, total: total };
+}
+
+/** 取込の完了を記録する。ここで失敗しても取込自体は済んでいるので、エラーにはしない（「処理中」のままでも取り消せる） */
+function finishImportLog_(log) {
+  if (log.total === 0) return;
+  try {
+    log.sheet.getRange(log.rowIndex, IMPORT_LOG_HEADERS.indexOf('状態') + 1).setValue('有効');
+  } catch (e) {
+    errorForClient_(e);
+  }
+}
+
+/** 取込履歴の行を読む（新しい順）。シートが無ければ空 */
+function readImportLogs_(ss, limit) {
+  const sheet = ss.getSheetByName(IMPORT_LOG_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const lastRow = sheet.getLastRow();
+  const first = limit ? Math.max(2, lastRow - limit + 1) : 2;
+  return sheet.getRange(first, 1, lastRow - first + 1, IMPORT_LOG_HEADERS.length).getValues().map(function (r, i) {
+    const o = { rowIndex: first + i };
+    IMPORT_LOG_HEADERS.forEach(function (h, c) { o[h] = String(serializeCellValue_(r[c])); });
+    return o;
+  }).filter(function (o) { return o['取込ID'] !== ''; }).reverse();
+}
+
+/** この取込を、この人が取り消せない理由（取り消せるときは空文字）。マスタ管理は全員分、AL・管理者は自分の取込だけ */
+function importUndoDenialReason_(ctx, log) {
+  const own = !!ctx.email && log['メール'].toLowerCase() === String(ctx.email).toLowerCase();
+  if (!ctx.canManageMaster && !own) return '他の方の取込は取り消せません（マスタ管理者は取り消せます）。';
+  if (log['状態'] !== '有効' && log['状態'] !== '処理中') return 'この取込は、すでに取り消し済みか、取り込んだデータがありません。';
+  if (!isWithinUndoPeriod_(log['取込ID'])) return '取り消せるのは、取り込みから' + IMPORT_UNDO_DAYS + '日以内です。';
+  return '';
+}
+
+/** 取込履歴（新しい順）。CSV取込ができる人が見られる。メールアドレスは返さない */
+function getImportHistory() {
+  try {
+    assertCanImportCsv_();
+    const ctx = getCurrentUserContext_();
+    const logs = readImportLogs_(SpreadsheetApp.getActiveSpreadsheet(), IMPORT_HISTORY_LIMIT);
+    return {
+      success: true,
+      undoDays: IMPORT_UNDO_DAYS,
+      history: logs.map(function (o) {
+        return {
+          id: o['取込ID'], at: o['取込日時'], by: o['取り込んだ人'].indexOf('@') === -1 ? o['取り込んだ人'] : '（氏名未登録）', fileName: o['ファイル名'],
+          imported: Number(o['取込件数']) || 0, duplicate: Number(o['重複スキップ']) || 0, status: o['状態'],
+          canceledAt: o['取消日時'], canceledBy: o['取消した人'].indexOf('@') === -1 ? o['取消した人'] : '（氏名未登録）',
+          canceled: Number(o['取消件数']) || 0, kept: Number(o['残した件数']) || 0,
+          canUndo: importUndoDenialReason_(ctx, o) === ''
+        };
+      })
+    };
+  } catch (err) {
+    return { success: false, error: errorForClient_(err) };
+  }
+}
+
+/**
+ * 1回ぶんの取込を取り消す（その取込で入った行だけを消す）。apply が false のときは件数の確認だけ。
+ * スタッフがすでに入力した行・内容を直した行は消さずに残す。
+ */
+function undoImport(importId, apply) {
+  if (!apply) return undoImportImpl_(importId, false);
+  return lockedEndpoint_(function () { return undoImportImpl_(importId, true); });
+}
+
+/** undoImport の本体（同時実行制御は上の公開関数で行う。直接呼ばないこと） */
+function undoImportImpl_(importId, apply) {
+  try {
+    assertCanImportCsv_();
+    const ctx = getCurrentUserContext_();
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const log = readImportLogs_(ss).filter(function (o) { return o['取込ID'] === String(importId || ''); })[0];
+    if (!log) throw new Error('指定された取込が見つかりません。');
+    const denial = importUndoDenialReason_(ctx, log);
+    if (denial) throw new Error(denial);
+
+    // この取込で入った行の控え
+    const entries = [];
+    const detail = ss.getSheetByName(IMPORT_DETAIL_SHEET_NAME);
+    if (detail && detail.getLastRow() >= 2) {
+      detail.getRange(2, 1, detail.getLastRow() - 1, 3).getValues().forEach(function (r) {
+        if (String(r[0]) !== log['取込ID']) return;
+        JSON.parse(String(r[2])).forEach(function (e) {
+          entries.push({ office: normalizeOfficeCode_(r[1]), base: e.slice(0, 4).join('｜'), no: String(e[1]), hash: e[4], done: false });
+        });
+      });
+    }
+    if (entries.length === 0) throw new Error('この取込の明細が見つからないため、取り消せません。');
+
+    const officesByNo = {};
+    getStaffMasterRows_().forEach(function (s) {
+      const no = canonicalKeyPart_(s.employeeNo);
+      if (no) (officesByNo[no] = officesByNo[no] || []).push(s.officeCode);
+    });
+    const exact = {};   // 店舗＋行のキー → 控え
+    const moved = {};   // 異動先の店舗＋行のキー → 控え（異動で店舗が変わった行を見つけるため）
+    entries.forEach(function (e) {
+      exact[e.office + '｜' + e.base] = e;
+      (e.no ? officesByNo[e.no] || [] : []).forEach(function (office) {
+        if (office === e.office) return;
+        const k = office + '｜' + e.base;
+        (moved[k] = moved[k] || []).push(e);
+      });
+    });
+    const offices = {};
+    Object.keys(exact).concat(Object.keys(moved)).forEach(function (k) { offices[k.split('｜')[0]] = true; });
+
+    const sheets = [];
+    (getAllShopMasterRows_() || []).forEach(function (shop) {
+      if (!offices[shop.code] || (!ctx.canManageMaster && !isShopInScope_(ctx, shop))) return;
+      const sheet = ss.getSheetByName(shop.name);
+      if (!sheet || sheet.getLastRow() < 2) return;
+      sheets.push({ name: shop.name, sheet: sheet, values: sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS_MAIN.length).getValues(), drop: {} });
+    });
+
+    let deleteCount = 0;
+    let keptCount = 0;
+    const settle = function (s, idx, row, entry) {
+      entry.done = true;
+      const touched = STAFF_INPUT_COLUMN_INDEXES.some(function (c) { return String(serializeCellValue_(row[c])).trim() !== ''; });
+      if (touched || importDetailEntry_(row)[4] !== entry.hash) { keptCount++; return; }
+      s.drop[idx] = true;
+      deleteCount++;
+    };
+    const keyOf = function (row) { return normalizeOfficeCode_(row[5]) + '｜' + importDetailEntry_(row).slice(0, 4).join('｜'); };
+    sheets.forEach(function (s) {
+      s.values.forEach(function (row, idx) {
+        const e = exact[keyOf(row)];
+        if (e && !e.done) settle(s, idx, row, e);
+      });
+    });
+    sheets.forEach(function (s) {
+      s.values.forEach(function (row, idx) {
+        if (s.drop[idx]) return;
+        const e = (moved[keyOf(row)] || []).filter(function (x) { return !x.done; })[0];
+        if (e) settle(s, idx, row, e);
+      });
+    });
+
+    const perShop = {};
+    sheets.forEach(function (s) {
+      const idxs = Object.keys(s.drop).map(Number).sort(function (a, b) { return a - b; });
+      if (idxs.length === 0) return;
+      perShop[s.name] = idxs.length;
+      if (apply) removeArchivedRowsFromSheet_(s.sheet, s.values, s.values.filter(function (r, i) { return !s.drop[i]; }), idxs);
+    });
+
+    if (apply) {
+      const sheet = ss.getSheetByName(IMPORT_LOG_SHEET_NAME);
+      setValuesSafe_(sheet.getRange(log.rowIndex, IMPORT_LOG_HEADERS.indexOf('状態') + 1, 1, 5), [[
+        keptCount > 0 ? '一部取消' : '取消済み', nowText_(), ctx.employeeName || ctx.email || '（不明）', deleteCount, keptCount
+      ]]);
+    }
+    return {
+      success: true, applied: !!apply, id: log['取込ID'], at: log['取込日時'], fileName: log['ファイル名'],
+      deleteCount: deleteCount, keptCount: keptCount, notFoundCount: entries.filter(function (e) { return !e.done; }).length,
+      newStaffCount: Number(log['新規スタッフ']) || 0, perShop: perShop
+    };
+  } catch (err) {
+    return { success: false, error: errorForClient_(err) };
+  }
+}
+
 // ---- 店舗マスタとデータシートの対応チェック・修復 ------------------------------------
 // 店舗のデータは「店舗マスタの店舗名と同じ名前のシート」から読み込まれる。店舗マスタの店舗名を書き換えたり、
 // 表をまるごと貼り直したりして、名前がシートの名前と一致しなくなると、データがシートに残っていても
@@ -3429,7 +3768,7 @@ function runInitialSetupImpl_() {
 /** システムが使うシート名（店舗のデータシートではないもの） */
 function systemSheetNames_() {
   return [SHOP_MASTER_SHEET_NAME, STAFF_MASTER_SHEET_NAME, SUMMARY_SHEET_NAME, '個人別サマリ(上期)', '個人別サマリ(下期)',
-    AI_REPORT_SHEET_NAME, AI_SUMMARY_SHEET_NAME];
+    AI_REPORT_SHEET_NAME, AI_SUMMARY_SHEET_NAME, IMPORT_LOG_SHEET_NAME, IMPORT_DETAIL_SHEET_NAME];
 }
 
 /** 店舗マスタ（有効な店舗）のうち、同じ名前のシートが無い店舗を返す */

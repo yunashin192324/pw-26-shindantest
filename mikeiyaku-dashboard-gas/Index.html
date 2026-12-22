@@ -551,6 +551,37 @@
         </div>
       </div>
 
+      <!-- ============ CSV・Excelの取込履歴（取込ができる人） ============ -->
+      <div id="import-history-card" class="bg-white rounded-xl shadow p-4">
+        <div class="flex items-center justify-between mb-1">
+          <h2 class="text-base font-bold text-slate-800"><i class="fa-solid fa-clock-rotate-left text-blue-600"></i> 取込履歴</h2>
+          <button id="btn-reload-import-history" class="bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg px-3 py-1.5 text-xs font-semibold">
+            <i class="fa-solid fa-rotate"></i> 更新
+          </button>
+        </div>
+        <p class="text-xs text-slate-500 mb-3">
+          CSV・Excelを、いつ・誰が・何件取り込んだかの記録です（新しい50件）。間違えて取り込んだときは、30日以内なら「取り消す」で、その回に入った行だけを消せます。
+          すでに入力した行は消さずに残します。取り消せるのは自分の取込だけです（マスタ管理者は全員分）。
+        </p>
+        <div class="overflow-auto max-h-[40vh]">
+          <table class="min-w-full text-sm">
+            <thead class="bg-slate-100 text-slate-600 sticky top-0 z-10">
+              <tr>
+                <th class="px-3 py-2 text-left whitespace-nowrap">日時</th>
+                <th class="px-3 py-2 text-left">取り込んだ人</th>
+                <th class="px-3 py-2 text-left">ファイル名</th>
+                <th class="px-3 py-2 text-right whitespace-nowrap">取込</th>
+                <th class="px-3 py-2 text-right whitespace-nowrap">重複スキップ</th>
+                <th class="px-3 py-2 text-left">状態</th>
+                <th class="px-3 py-2 text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="import-history-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+        <p id="import-history-empty" class="hidden text-sm text-slate-400 text-center py-4">取込の記録はまだありません。</p>
+      </div>
+
       <!-- ============ 人事名簿からのメールアドレス一括登録（マスタ管理のみ） ============ -->
       <div class="master-only bg-white rounded-xl shadow p-4">
         <h2 class="text-base font-bold text-slate-800 mb-1"><i class="fa-solid fa-envelope text-blue-600"></i> メールアドレスの一括登録（人事名簿）</h2>

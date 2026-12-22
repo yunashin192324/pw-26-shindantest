@@ -236,7 +236,7 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 
 // 画面側が前提としているサーバー（Code.gs）の版数。Code.gs の SERVER_VERSION と対で更新する。
-const REQUIRED_SERVER_VERSION = '2026-12-23';
+const REQUIRED_SERVER_VERSION = '2026-12-24';
 
 /**
  * Code.gs が画面と同じ版数まで更新されているか確認する。
@@ -802,6 +802,7 @@ function initTabs() {
       // 店舗・スタッフ管理タブは開くたびに最新状態を取得する（頻繁に変わる画面ではないため）
       if (btn.dataset.tab === 'admin') {
         loadAdminData();
+        loadImportHistory();
         if (currentUserContext.canManageMaster) loadRestorableArchives(); // 退避済みの期の一覧はマスタ管理のみ
       }
     });
@@ -1893,10 +1894,15 @@ function renderEmployeeTab() {
 // ============================================================================
 // 個人詳細ドリルダウン（都市コード別／未成約理由別の内訳）
 // ============================================================================
+// 氏名の空白・全角半角の違いを無視して比べるための形（サーバー側の normalizeForMatch_ と同じ規則）
+function looseName(name) {
+  return String(name === null || name === undefined ? '' : name).normalize('NFKC').replace(/\s+/g, '').toUpperCase();
+}
+
 function openEmployeeDetailModal(employeeNo, employeeName) {
   // 期間（上期/下期）の縛りを受けず、全期間のデータから該当社員の行を横断的に抽出する
   const rows = allDataCache.filter(function (r) {
-    return String(r['社員番号']) === String(employeeNo) && r['社員名'] === employeeName;
+    return String(r['社員番号']) === String(employeeNo) && looseName(r['社員名']) === looseName(employeeName);
   });
 
   document.getElementById('employee-detail-name').textContent = employeeName;
@@ -3085,7 +3091,7 @@ function onSubmitCsvImport() {
       }
       runner.importUncontractedWorkbook(payload.base64, payload.fileName, payload.mimeType);
     } else {
-      runner.importUncontractedCsv(payload.text);
+      runner.importUncontractedCsv(payload.text, selectedCsvFile ? selectedCsvFile.name : '');
     }
   }).catch(function (err) {
     showLoading(false);
@@ -3117,6 +3123,8 @@ function renderCsvImportResult(res) {
   html += '<p>取込件数：<b>' + res.importedCount + '</b> 件</p>';
   html += '<p>重複スキップ：' + res.skippedDuplicateCount + ' 件</p>';
   if (res.skippedBlankCount) html += '<p>対象年月日／営業所コード未入力によるスキップ：' + res.skippedBlankCount + ' 件</p>';
+  if (res.skippedTransferredCount) html += '<p>（重複スキップのうち、異動した人の移動済みの行：' + res.skippedTransferredCount + ' 件）</p>';
+  if (res.importedCount > 0) html += '<p class="text-slate-500">間違えて取り込んだ場合は、「店舗・スタッフ管理」タブの「取込履歴」から取り消せます。</p>';
   if (res.skippedOutOfScopeCount) html += '<p class="text-amber-700">閲覧・入力できる範囲の外の店舗の行のため取り込まなかった行：' + res.skippedOutOfScopeCount + ' 件</p>';
   if (res.skippedUnregisteredShopCount) html += '<p class="text-amber-700">店舗マスタに登録されていない（またはデータシートがまだ無い）店舗の行のため取り込まなかった行：' + res.skippedUnregisteredShopCount + ' 件' +
     ((res.unregisteredShopCodes || []).length ? '（' + (res.unregisteredShopCodes || []).map(escapeHtml).join('、') + '）' : '') + '。店舗の登録はマスタ管理者に依頼してください。</p>';
@@ -3180,6 +3188,7 @@ function initAdminEvents() {
   document.getElementById('btn-clear-all-data').addEventListener('click', onClearAllImportedData);
   document.getElementById('btn-merge-placeholders').addEventListener('click', onMergePlaceholderShops);
   document.getElementById('fy-select').addEventListener('change', onChangeFiscalYear);
+  document.getElementById('btn-reload-import-history').addEventListener('click', loadImportHistory);
   document.getElementById('btn-check-restore').addEventListener('click', function () { onRestoreArchive(false); });
   document.getElementById('btn-run-restore').addEventListener('click', function () { onRestoreArchive(true); });
   document.getElementById('btn-check-link').addEventListener('click', onCheckLinkProblems);
@@ -3504,6 +3513,86 @@ let adminAccessDenied = false;
 function showAdminAccessDenied(message) {
   showToast(String(message).replace(/\n/g, ' '), 'error');
   refreshUserContext();
+}
+
+// CSV・Excelの取込履歴
+let importHistoryCache = [];
+
+function loadImportHistory() {
+  if (!currentUserContext.canImportCsv) return;
+  google.script.run
+    .withSuccessHandler(function (res) {
+      if (!res || !res.success) {
+        showToast('取込履歴の取得に失敗しました: ' + (res ? res.error : '不明なエラー'), 'error');
+        return;
+      }
+      importHistoryCache = res.history || [];
+      renderImportHistory();
+    })
+    .withFailureHandler(function (err) {
+      showToast('通信エラー（getImportHistory）: ' + err.message, 'error');
+    })
+    .getImportHistory();
+}
+
+function renderImportHistory() {
+  const tbody = document.getElementById('import-history-tbody');
+  document.getElementById('import-history-empty').classList.toggle('hidden', importHistoryCache.length > 0);
+  tbody.innerHTML = importHistoryCache.map(function (x, i) {
+    let status = x.status === '有効' ? '取込済み' : x.status;
+    if (x.status === '取消済み' || x.status === '一部取消') {
+      status += '（' + x.canceledAt + ' ' + x.canceledBy + '：' + x.canceled + '件を取り消し' + (x.kept ? '、入力済みなど' + x.kept + '件は残存' : '') + '）';
+    }
+    return '<tr>' +
+      '<td class="px-3 py-2 whitespace-nowrap">' + escapeHtml(x.at) + '</td>' +
+      '<td class="px-3 py-2">' + escapeHtml(x.by) + '</td>' +
+      '<td class="px-3 py-2 break-all">' + escapeHtml(x.fileName) + '</td>' +
+      '<td class="px-3 py-2 text-right">' + x.imported + '件</td>' +
+      '<td class="px-3 py-2 text-right">' + x.duplicate + '件</td>' +
+      '<td class="px-3 py-2 text-xs">' + escapeHtml(status) + '</td>' +
+      '<td class="px-3 py-2 text-right whitespace-nowrap">' +
+        (x.canUndo ? '<button class="text-red-600 hover:underline text-xs" data-undo-import="' + i + '">取り消す</button>' : '') +
+      '</td></tr>';
+  }).join('');
+  tbody.querySelectorAll('[data-undo-import]').forEach(function (btn) {
+    btn.addEventListener('click', function () { onUndoImport(importHistoryCache[Number(btn.dataset.undoImport)]); });
+  });
+}
+
+// 取り消し：先に件数を確認し、確認の上で実行する
+function onUndoImport(item) {
+  const call = function (apply, onSuccess) {
+    showLoading(true);
+    google.script.run
+      .withSuccessHandler(function (res) {
+        showLoading(false);
+        if (!res || !res.success) {
+          showToast('取り消せませんでした: ' + (res ? res.error : '不明なエラー'), 'error');
+          loadImportHistory();
+          return;
+        }
+        onSuccess(res);
+      })
+      .withFailureHandler(function (err) {
+        showLoading(false);
+        showToast('通信エラー（undoImport）: ' + err.message, 'error');
+      })
+      .undoImport(item.id, apply);
+  };
+  call(false, function (res) {
+    const lines = [res.at + ' の取込（' + (res.fileName || 'ファイル名なし') + '）を取り消します。', '', '・消す行：' + res.deleteCount + '件'];
+    if (res.keptCount) lines.push('・残す行：' + res.keptCount + '件（すでに入力・修正されているため）');
+    if (res.notFoundCount) lines.push('・見つからない行：' + res.notFoundCount + '件（すでに削除・アーカイブされたものなど）');
+    if (res.newStaffCount) lines.push('・この取込で自動登録されたスタッフ' + res.newStaffCount + '人は残ります。不要ならスタッフ管理から削除してください');
+    if (Object.keys(pendingChanges).length > 0) lines.push('', '※画面に未保存の変更があります。取り消しを実行すると、その変更は破棄されます。');
+    lines.push('', 'よろしいですか？');
+    if (!window.confirm(lines.join('\n'))) return;
+    call(true, function (done) {
+      showToast(done.deleteCount + '件を取り消しました。' + (done.keptCount ? '入力済みの' + done.keptCount + '件は残しています。' : ''), 'success');
+      loadImportHistory();
+      loadAllData();
+    });
+  });
 }
 
 function loadAdminData() {

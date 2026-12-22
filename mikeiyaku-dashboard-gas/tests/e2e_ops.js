@@ -7,7 +7,7 @@ const STAFF=[['HQ','9','マスタ太郎','master@c.jp','マスタ管理',true],[
 function backend(user){const sb=make({user,now:Date.UTC(2026,11,22,3)});const ss=sb.__ss;const sm=ss.insertSheet('店舗マスタ');sm.getRange(1,1,1000,1).setNumberFormat('@');sm.getRange(1,1,1,4).setValues([['店番','店舗名','有効','エリア名']]);SHOPS.forEach(s=>sm.appendRow([s[0],s[1],true,s[2]]));const st=ss.insertSheet('スタッフマスタ');st.getRange(1,1,1000,2).setNumberFormat('@');st.getRange(1,1,1,6).setValues([['a','b','c','d','e','f']]);STAFF.forEach(r=>st.appendRow(r));sb.load(['InitSheet.gs','Code.gs']);sb.ev('createShopSheets_')(ss,SHOPS.map(s=>({code:s[0],name:s[1]})),sb.ev('HEADERS_MAIN'));SHOPS.forEach(s=>{const sh=ss.sheets[s[1]];const r=H.map(()=>'');r[3]='11';r[4]='20261101';r[5]=s[0];r[6]='1'+s[0];r[7]=s[1]+'担当';r[9]='C';r[11]='202701';sh.appendRow(r)});return sb}
 (async()=>{const b=await chromium.launch();const problems=[];const expect=(c,m)=>{if(!c)problems.push(m)};
 for(const [user,label,expImport,shopIn] of [['mgrA@c.jp','管理者',1,'新宿'],['al@c.jp','AL',2,'渋谷']]){
- const sb=backend(user);const p=await b.newPage({viewport:{width:1280,height:900}});p.on('pageerror',e=>problems.push('['+label+'] JSエラー '+e.message));p.on('dialog',d=>d.accept().catch(()=>{}));
+ const sb=backend(user);const p=await b.newPage({viewport:{width:1280,height:900}});p.on('pageerror',e=>problems.push('['+label+'] JSエラー '+e.message));const dialogs=[];p.on('dialog',d=>{dialogs.push(d.message());d.accept().catch(()=>{})});
  await p.route('**/cdn.tailwindcss.com/**',r=>r.fulfill({contentType:'text/javascript',body:''}));await p.route('**/font-awesome/**',r=>r.fulfill({contentType:'text/css',body:''}));await p.route('**/chart.umd.min.js',r=>r.fulfill({contentType:'text/javascript',body:'window.Chart=function(){this.destroy=function(){};this.update=function(){};};'}));
  const denied=[];await p.exposeFunction('__gasCall',(n,a)=>{try{const v=sb.call(n,...JSON.parse(a));if(v&&v.success===false)denied.push(n+': '+v.error.split('\n')[0]);return JSON.stringify({value:v})}catch(e){return JSON.stringify({__throw:e.message})}});
  const shim=`<script>(function(){function mk(s,f){return new Proxy({},{get:function(_,n){if(n==='withSuccessHandler')return function(fn){return mk(fn,f)};if(n==='withFailureHandler')return function(fn){return mk(s,fn)};return function(){var a=[].slice.call(arguments);window.__gasCall(n,JSON.stringify(a)).then(function(t){var r=JSON.parse(t);setTimeout(function(){if(r.__throw){if(f)f(new Error(r.__throw))}else if(s)s(r.value)},5)})}}})}window.google={script:{run:mk(null,null)}};})();</script>`;
@@ -19,6 +19,12 @@ for(const [user,label,expImport,shopIn] of [['mgrA@c.jp','管理者',1,'新宿']
  await p.setInputFiles('#csv-file-input',{name:'a.csv',mimeType:'text/csv',buffer:Buffer.from(csv,'utf8')});await p.waitForTimeout(600);
  await p.evaluate(()=>document.getElementById('btn-submit-csv').click());await p.waitForTimeout(1800);
  const res=(await p.textContent('#csv-import-result')).replace(/\s+/g,' ');const after=await p.evaluate(()=>allDataCache.length);console.log('['+label+'] 取込結果:',res.slice(0,260));console.log('  表示件数',before,'→',after);expect(after-before===expImport,label+': 取込件数 '+(after-before));
+ // 取込履歴の表示と取り消し（同じ画面操作で）
+ await p.evaluate(()=>document.querySelector('.tab-btn[data-tab="admin"]').click());await p.waitForTimeout(900);
+ const histText=()=>p.$$eval('#import-history-tbody tr',e=>e.map(x=>x.textContent.replace(/\s+/g,' ')));console.log('  履歴:',(await histText()).join(' / '));
+ expect((await histText()).length===1&&/a\.csv/.test((await histText())[0]),label+': 履歴が出ない');
+ await p.click('[data-undo-import="0"]');await p.waitForTimeout(1800);console.log('  確認文:',dialogs[dialogs.length-1].replace(/\n/g,' '));console.log('  取消後:',(await histText()).join(' / '),'表示件数',await p.evaluate(()=>allDataCache.length));
+ expect(await p.evaluate(()=>allDataCache.length)===before,label+': 取り消しても画面の件数が戻らない');expect(await p.$('[data-undo-import]')===null,label+': 取消後もボタンが残る');
  // スタッフ追加・編集・削除を画面から
  await p.evaluate(()=>document.querySelector('.tab-btn[data-tab="admin"]').click());await p.waitForTimeout(900);
  const submit=async()=>{await p.evaluate(()=>document.getElementById('staff-form').requestSubmit());await p.waitForTimeout(1200)};

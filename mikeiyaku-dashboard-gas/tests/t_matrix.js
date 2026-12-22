@@ -23,7 +23,7 @@ const src = fs.readFileSync('/home/user/pw-26-shindantest/mikeiyaku-dashboard-ga
 const publicFns = [...src.matchAll(/^function ([A-Za-z0-9]+)\(/gm)].map((m) => m[1]);
 const READ = ['doGet', 'include', 'getCurrentUserContext', 'getMetaMasters', 'getAvailablePeriods', 'getDashboardData', 'getDashboardPlan', 'getDashboardChunk', 'getEmployeeSummary', 'getActiveStaffForSelection', 'getServerVersion', 'getSetupStatus', 'getAiReports'];
 const MASTER_ONLY = ['getRestorableArchives', 'restoreArchivedPeriod', 'repairShopSheetLinks', 'removeDuplicateRows', 'archiveOldData', 'getArchivePreview', 'mergePlaceholderShops', 'clearAllImportedData', 'runInitialSetup', 'getShopMasterList', 'addShopMaster', 'renameShopMaster', 'setShopActive', 'deleteShopMaster', 'importStaffEmails', 'saveAiReport', 'clearAiReports'];
-const STAFF_EDIT_FNS = ['importUncontractedCsv', 'importUncontractedWorkbook', 'getStaffMasterList', 'addStaffMaster', 'updateStaffMaster', 'mergeUnregisteredStaff', 'deleteStaffMaster']; // マスタ・登録済みAL・管理者のみ
+const STAFF_EDIT_FNS = ['getImportHistory', 'undoImport', 'importUncontractedCsv', 'importUncontractedWorkbook', 'getStaffMasterList', 'addStaffMaster', 'updateStaffMaster', 'mergeUnregisteredStaff', 'deleteStaffMaster']; // マスタ・登録済みAL・管理者のみ
 const SCOPED_WRITE = ['updateCellValue', 'saveRowChanges', 'addUncontractedData'];
 const MENU_ONLY = ['showAccessDiagnosis', 'registerMyselfAsMaster', 'buildAiAnalysisSheetFromMenu', 'setupAllSheets', 'onOpen'];
 let pass = 0, fail = 0; const check = (l, f) => { try { f(); pass++; } catch (e) { fail++; console.error('  [FAIL] ' + l + '\n         ' + e.message.split('\n').slice(0, 3).join(' / ')); } };
