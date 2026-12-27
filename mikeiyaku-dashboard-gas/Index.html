@@ -630,8 +630,8 @@
           <div class="border border-slate-200 rounded-lg p-3">
             <p class="text-sm font-semibold text-slate-700">重複した行を削除する</p>
             <p class="text-xs text-slate-500 mt-1 mb-3">
-              対象年月日・営業所コード・社員番号・都市コード・出発年月が同じ行を1件にまとめます。
-              スタッフが入力した内容（リセール／STS／成約PAX／ACT日／ACT内容／メモ）がある行を優先して残します。
+              以前の取り込みで二重に入った、CSVの内容まで完全に同じ行だけを整理します。スタッフが入力した行は消しません。
+              日付・担当者・都市などが同じでも、内容が違う行は別のお客様なので残します（取り込み時に2件以上と分かっている分も残します）。
             </p>
             <div class="flex gap-2">
               <button id="btn-check-duplicates" class="bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg px-3 py-1.5 text-xs font-semibold">

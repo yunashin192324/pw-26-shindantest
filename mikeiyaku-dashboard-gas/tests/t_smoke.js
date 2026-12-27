@@ -15,7 +15,7 @@ assert.strictEqual(String(ss.sheets['高崎'].getRange(2,5).getValue()),'');
 const props=JSON.parse(sb.__props['ARCHIVE_SPREADSHEET_IDS_BY_PERIOD']);console.log('アーカイブ期:',Object.keys(props));
 const arch=registry[props['39'].id];console.log('退避先シート',Object.keys(arch.sheets),String(arch.sheets['高崎'].getRange(2,6).getValue()),String(arch.sheets['高崎'].getRange(2,5).getValue()));
 // 保存
-const id={ '対象年月日':'20261001','営業所コード':'046','社員番号':'01234','都市コード':'AKJ','出発年月':'202612'};
+const id={ '対象年月日':'20261001','営業所コード':'046','社員番号':'01234','都市コード':'AKJ','出発年月':'202612','種別':'IT','未成約理由(大)':'料金'};
 r=sb.call('updateCellValue','水戸',2,'ACT内容','=1+1',id);assert.ok(r.success,JSON.stringify(r));assert.ok(!mito.getRange(2,18).getFormula());
 r=sb.call('updateCellValue','水戸',2,'ACT内容','x',{...id,'都市コード':'ZZZ'});assert.ok(!r.success);
 r=sb.call('getEmployeeSummary','46_second_half');assert.ok(r.success);console.log(JSON.stringify(r.employees.map(e=>[e.employeeName,e.areaName,e.stats['未成約数']])));

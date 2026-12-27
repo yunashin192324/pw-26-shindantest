@@ -131,7 +131,8 @@ function restoreCellValue(sheetName, rowIndex, column, value, callback) {
 // 行の取り違え防止：保存時に「画面を開いた時点でこの行に入っていた相談」をサーバーへ一緒に送る。
 // サーバーは書き込み前に、その行が今もこの相談かを確かめる（アーカイブ・異動・重複整理などで
 // 行の並びが変わっていれば保存を中止し、別のお客様の行を上書きしないようにする）。
-const ROW_IDENTITY_COLUMNS = ['対象年月日', '営業所コード', '社員番号', '都市コード', '出発年月'];
+const ROW_IDENTITY_COLUMNS = ['対象年月日', '営業所コード', '社員番号', '都市コード', '出発年月',
+  '未成約理由(大)', '種別', '旅行目的(小)', '接客方法', 'HIS利用歴'];
 
 // 画面が持っている（最後に読み込んだ・保存した）セルの値。保存時に「他の人が先に変更していないか」の確認に使う
 function cachedCellValue(sheetName, rowIndex, column) {
@@ -152,6 +153,13 @@ function rowIdentityOf(sheetName, rowIndex) {
   ROW_IDENTITY_COLUMNS.forEach(function (col) {
     identity[col] = row[col] === null || row[col] === undefined ? '' : row[col];
   });
+  // 照合する項目がすべて同じ相談（別のお客様）がほかにもあれば、「その中で何番目の行か」も送る
+  const twins = allDataCache.filter(function (r) {
+    return r.__sheetName === sheetName && ROW_IDENTITY_COLUMNS.every(function (col) {
+      return String(r[col] === null || r[col] === undefined ? '' : r[col]) === String(identity[col]);
+    });
+  }).map(function (r) { return Number(r.__rowIndex); }).sort(function (a, b) { return a - b; });
+  if (twins.length > 1) identity.__twin = { no: twins.indexOf(Number(rowIndex)) + 1, of: twins.length };
   return identity;
 }
 
@@ -236,7 +244,7 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 
 // 画面側が前提としているサーバー（Code.gs）の版数。Code.gs の SERVER_VERSION と対で更新する。
-const REQUIRED_SERVER_VERSION = '2026-12-24';
+const REQUIRED_SERVER_VERSION = '2026-12-27';
 
 /**
  * Code.gs が画面と同じ版数まで更新されているか確認する。
@@ -3123,6 +3131,7 @@ function renderCsvImportResult(res) {
   html += '<p>取込件数：<b>' + res.importedCount + '</b> 件</p>';
   html += '<p>重複スキップ：' + res.skippedDuplicateCount + ' 件</p>';
   if (res.skippedBlankCount) html += '<p>対象年月日／営業所コード未入力によるスキップ：' + res.skippedBlankCount + ' 件</p>';
+  if (res.sameConditionCount) html += '<p>日付・店舗・担当者・都市・出発年月がすべて同じ相談が複数あり、別のお客様として数えた行：' + res.sameConditionCount + ' 件</p>';
   if (res.skippedTransferredCount) html += '<p>（重複スキップのうち、異動した人の移動済みの行：' + res.skippedTransferredCount + ' 件）</p>';
   if (res.importedCount > 0) html += '<p class="text-slate-500">間違えて取り込んだ場合は、「店舗・スタッフ管理」タブの「取込履歴」から取り消せます。</p>';
   if (res.skippedOutOfScopeCount) html += '<p class="text-amber-700">閲覧・入力できる範囲の外の店舗の行のため取り込まなかった行：' + res.skippedOutOfScopeCount + ' 件</p>';
@@ -3337,7 +3346,7 @@ function runDuplicateCleanup(dryRun) {
   const box = document.getElementById('duplicate-result');
   const buttons = ['btn-check-duplicates', 'btn-remove-duplicates'].map(function (id) { return document.getElementById(id); });
 
-  if (!dryRun && !window.confirm('重複した行を削除します。よろしいですか？\n（スタッフが入力した内容がある行は残ります）')) return;
+  if (!dryRun && !window.confirm('重複した行を削除します。よろしいですか？\n（内容まで完全に同じ行だけを整理します。スタッフが入力した行は残ります）')) return;
 
   buttons.forEach(function (b) { b.disabled = true; });
   showLoading(true);

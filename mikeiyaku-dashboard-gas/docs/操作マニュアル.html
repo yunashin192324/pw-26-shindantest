@@ -424,7 +424,7 @@ footer.doc-foot {
       <span class="meta-chip">対象年度　<b>46期（2025年11月〜2026年10月）</b></span>
       <span class="meta-chip">上期　<b>11月〜4月</b>　／　下期　<b>5月〜10月</b></span>
       <span class="meta-chip">ログイン　<b>Googleアカウント（自動判定）</b></span>
-      <span class="meta-chip">対応バージョン　<b>2026-12-24</b></span>
+      <span class="meta-chip">対応バージョン　<b>2026-12-27</b></span>
     </div>
   </div>
 </div>
@@ -753,7 +753,11 @@ footer.doc-foot {
       </ol>
       <div class="callout tip">
         <span class="glyph">i</span>
-        <p><strong>毎日同じCSVを読み込んでも安全です。</strong>「対象年月日＋営業所コード＋社員番号＋都市コード＋出発年月」が完全一致する行は自動的にスキップされ、新しい行だけが積み上がっていく仕組みになっています。日次の運用としてそのまま繰り返しインポートしてください。スタッフが異動したあとに異動前と同じCSVを取り込み直しても、二重には入りません。</p>
+        <p><strong>毎日同じCSVを読み込んでも安全です。</strong>「対象年月日＋営業所コード＋社員番号＋都市コード＋出発年月」が同じ行は、すでに入っている件数ぶんだけ自動的にスキップされ、新しい行だけが積み上がっていく仕組みになっています。日次の運用としてそのまま繰り返しインポートしてください。スタッフが異動したあとに異動前と同じCSVを取り込み直しても、二重には入りません。</p>
+      </div>
+      <div class="callout tip">
+        <span class="glyph">i</span>
+        <p><strong>条件がすべて同じ別のお客様も、CSVに載っている件数だけ取り込みます。</strong>同じ日に同じスタッフが、同じ都市・同じ出発年月の相談を2組受けた場合、CSVに2行あれば2件とも入ります。同じCSVを取り込み直しても増えません。CSV自体に同じ相談が2行出ている場合も2件と数えるので、結果に「別のお客様として数えた行」と出たときは、必要に応じてご確認ください。</p>
       </div>
       <div class="callout tip">
         <span class="glyph">i</span>

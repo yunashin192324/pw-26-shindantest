@@ -1477,7 +1477,7 @@ function lockedEndpoint_(fn) {
  * 「is not a function」という分かりにくいエラーになるため、
  * 画面側から版数を確認できるようにしている。
  */
-const SERVER_VERSION = '2026-12-24';
+const SERVER_VERSION = '2026-12-27';
 
 /**
  * サーバー側の版数を返す。画面側は、自分が期待する版数と一致するかを起動時に確認する。
@@ -1861,33 +1861,33 @@ function importParsedRows_(rows, fileName) {
       rowsBySheet[sheetName].push(newRow);
     }
 
-    // 重複判定キー：対象年月日＋営業所コード＋社員番号＋都市コード＋出発年月
-    // シート上では「046」が数値46として保存されるため、必ず正規化してから突き合わせる
-    const buildKey = function (row) {
-      return [normalizeTargetDate_(row[4]), row[5], row[6], row[9], row[11]].map(canonicalKeyPart_).join('｜');
-    };
-
     // 異動した人の実績は、異動先の店舗へ移され営業所コードも変わっている。異動前と同じCSVを取り込み直したときに
     // 二重に入らないよう、いまの所属が違う人の行は、いまの所属店舗のシートにも同じ相談が無いかを確かめる。
-    const movedKeysByOffice = {};
-    const isAlreadyMoved = function (row) {
+    const movedCountsByOffice = {}; // 店舗 → 相談のキー → まだ対応していない件数
+    const takeMoved = function (row) {
       const no = canonicalKeyPart_(row[6]);
       if (!no || !staffOfficesByNo[no]) return false;
       return staffOfficesByNo[no].some(function (office) {
         if (office === row[5] || !importShopByCode[office]) return false;
-        if (!movedKeysByOffice[office]) {
-          movedKeysByOffice[office] = {};
+        if (!movedCountsByOffice[office]) {
+          const counts = movedCountsByOffice[office] = {};
           const moved = ss.getSheetByName(importShopByCode[office].name);
           if (moved && moved.getLastRow() >= 2) {
             moved.getRange(2, 1, moved.getLastRow() - 1, HEADERS_MAIN.length).getValues().forEach(function (r) {
-              movedKeysByOffice[office][movedRowKey_(r)] = true;
+              const mk = movedRowKey_(r);
+              counts[mk] = (counts[mk] || 0) + 1;
             });
           }
         }
-        return movedKeysByOffice[office][movedRowKey_(row)] === true;
+        const k = movedRowKey_(row);
+        if (!(movedCountsByOffice[office][k] > 0)) return false;
+        movedCountsByOffice[office][k]--;
+        return true;
       });
     };
     let skippedTransferredCount = 0;
+    let sameConditionCount = 0;  // 日付・店舗・担当者・都市・出発年月が同じで、別のお客様として数えた行
+    const twinCounts = {};       // 内容まで完全に同じ相談の、CSVの中での件数
 
     Object.keys(rowsBySheet).forEach(function (sheetName) {
       const sheet = ss.getSheetByName(sheetName);
@@ -1896,26 +1896,31 @@ function importParsedRows_(rows, fileName) {
         return;
       }
 
-      const existingKeys = {};
       const lastRow = sheet.getLastRow();
-      if (lastRow >= 2) {
-        const existingValues = sheet.getRange(2, 1, lastRow - 1, HEADERS_MAIN.length).getValues();
-        existingValues.forEach(function (row) { existingKeys[buildKey(row)] = true; });
-      }
+      const picked = pickNewRows_(rowsBySheet[sheetName],
+        lastRow >= 2 ? sheet.getRange(2, 1, lastRow - 1, HEADERS_MAIN.length).getValues() : []);
+      skippedDuplicateCount += picked.skipped;
 
-      const uniqueRows = [];
+      const countInFile = {};
       rowsBySheet[sheetName].forEach(function (row) {
-        const key = buildKey(row);
-        if (existingKeys[key]) {
-          skippedDuplicateCount++;
-          return;
-        }
-        if (isAlreadyMoved(row)) {
+        const k = rowDedupKey_(row);
+        countInFile[k] = (countInFile[k] || 0) + 1;
+        const twin = twinKey_(row);
+        twinCounts[twin] = (twinCounts[twin] || 0) + 1;
+      });
+      const uniqueRows = [];
+      const sameConditionKeys = {};
+      picked.fresh.forEach(function (row) {
+        if (takeMoved(row)) {
           skippedDuplicateCount++;
           skippedTransferredCount++;
           return;
         }
-        existingKeys[key] = true; // 同一バッチ内での重複投入も防ぐ
+        const k = rowDedupKey_(row);
+        if (countInFile[k] > 1 && !sameConditionKeys[k]) {
+          sameConditionKeys[k] = true;
+          sameConditionCount += countInFile[k];
+        }
         uniqueRows.push(row);
         // スタッフの自動登録は、実際に取り込む行がある人だけ（重複で飛ばした行からは登録しない）
         const staffKey = employeeKey_(row[6], row[7]);
@@ -1932,7 +1937,7 @@ function importParsedRows_(rows, fileName) {
     const importLog = startImportLog_(ss, importCtx, fileName, rowsBySheet, {
       duplicate: skippedDuplicateCount, outOfScope: skippedOutOfScopeCount, unregisteredShop: skippedUnregisteredShopCount,
       invalidDate: skippedInvalidDateCount, newStaff: autoRegisteredStaffCount
-    });
+    }, twinCounts);
 
     if (newStaffRows.length > 0 && staffMasterSheet) {
       const staffStartRow = staffMasterSheet.getLastRow() + 1;
@@ -1977,6 +1982,7 @@ function importParsedRows_(rows, fileName) {
       importId: importLog.id,
       skippedDuplicateCount: skippedDuplicateCount,
       skippedTransferredCount: skippedTransferredCount,
+      sameConditionCount: sameConditionCount,
       skippedBlankCount: skippedBlankCount,
       skippedInvalidDateCount: skippedInvalidDateCount,
       skippedOutOfScopeCount: skippedOutOfScopeCount,
@@ -2068,7 +2074,8 @@ function updateShopAreaFromCsv_(ss, officeCode, csvAreaName) {
 // そのまま書き込むと別のお客様の行を上書きしてしまうため、保存のたびに
 // 「画面を開いた時点でその行に入っていた相談」と一致するかを確かめてから書き込む。
 // 照合に使う列はCSV取り込みの重複判定キーと同じ（1シート内で相談を一意に特定できる）。
-const ROW_IDENTITY_COLUMNS = ['対象年月日', '営業所コード', '社員番号', '都市コード', '出発年月'];
+const ROW_IDENTITY_COLUMNS = ['対象年月日', '営業所コード', '社員番号', '都市コード', '出発年月',
+  '未成約理由(大)', '種別', '旅行目的(小)', '接客方法', 'HIS利用歴'];
 const ROW_MOVED_MESSAGE =
   '画面を開いた後に、この行の並びや内容が変わっています（アーカイブ・異動・重複整理などによるもの）。' +
   '別の行への書き込みを防ぐため、保存を中止しました。画面を再読み込みしてから、もう一度入力してください。';
@@ -2077,19 +2084,37 @@ const ROW_MOVED_MESSAGE =
  * 書き込み先の行が、画面が想定している相談と同じかを確かめる。違えば例外。
  * @param {Object} expected 画面側が持っている照合用の値（ROW_IDENTITY_COLUMNSの各列）
  */
-function assertRowIdentity_(sheet, rowIndex, expected) {
+function assertRowIdentity_(sheet, rowIndex, expected, twinCache) {
   if (!expected || typeof expected !== 'object') {
     throw new Error(ROW_MOVED_MESSAGE); // 照合情報を送らない古い画面からの保存も、安全のため受け付けない
   }
   const values = sheet.getRange(rowIndex, 1, 1, HEADERS_MAIN.length).getValues()[0];
   const isBlankRow = values.every(function (v) { return v === '' || v === null; });
-  const mismatch = isBlankRow || ROW_IDENTITY_COLUMNS.some(function (col) {
-    const raw = values[HEADERS_MAIN.indexOf(col)];
-    const actual = col === '対象年月日' ? normalizeTargetDate_(raw) : serializeCellValue_(raw);
-    const want = col === '対象年月日' ? normalizeTargetDate_(expected[col]) : expected[col];
-    return canonicalKeyPart_(actual) !== canonicalKeyPart_(want);
+  const isSame = function (row) {
+    return ROW_IDENTITY_COLUMNS.every(function (col) {
+      const raw = row[HEADERS_MAIN.indexOf(col)];
+      const actual = col === '対象年月日' ? normalizeTargetDate_(raw) : serializeCellValue_(raw);
+      const want = col === '対象年月日' ? normalizeTargetDate_(expected[col]) : expected[col];
+      return canonicalKeyPart_(actual) === canonicalKeyPart_(want);
+    });
+  };
+  if (isBlankRow || !isSame(values)) throw new Error(ROW_MOVED_MESSAGE);
+
+  // 照合する項目がすべて同じ相談（別のお客様）がほかにもあるときは、「同じものの中で何番目か」も確かめる。
+  // 行がずれると、隣の同じ条件のお客様の行に書いてしまうおそれがあるため。
+  const twin = expected.__twin;
+  if (!twin) return;
+  const cache = twinCache || {};
+  const name = sheet.getName();
+  if (!cache[name]) cache[name] = sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS_MAIN.length).getValues();
+  let total = 0;
+  let position = 0;
+  cache[name].forEach(function (row, i) {
+    if (!isSame(row)) return;
+    total++;
+    if (i + 2 === rowIndex) position = total;
   });
-  if (mismatch) throw new Error(ROW_MOVED_MESSAGE);
+  if (position !== Number(twin.no) || total !== Number(twin.of)) throw new Error(ROW_MOVED_MESSAGE);
 }
 
 // ---- 同時編集の検知（他の人が先に変えたセルを、気づかずに上書きしない） -------------------
@@ -2364,6 +2389,7 @@ function saveRowChangesImpl_(changes) {
     // 数百回の読み込みになり非常に遅くなる。1回の保存の中では権限は変わらないので、最初に1回だけ読み込んで使い回す。
     const scopeShopList = getShopList_();
     const scopeCtx = getCurrentUserContext_();
+    const twinCache = {}; // 同じ条件の相談が何番目かの確認で、店舗のシートを何度も読まないため
 
     changes.forEach(function (change) {
       const sheetName = change && change.sheetName;
@@ -2376,7 +2402,7 @@ function saveRowChangesImpl_(changes) {
 
         const sheet = ss.getSheetByName(sheetName);
         if (!sheet) throw new Error('シートが見つかりません: ' + sheetName);
-        assertRowIdentity_(sheet, rIdx, change.__identity);
+        assertRowIdentity_(sheet, rIdx, change.__identity, twinCache);
 
         const hasResale = Object.prototype.hasOwnProperty.call(change, 'リセール');
         const hasSts = Object.prototype.hasOwnProperty.call(change, 'STS');
@@ -2577,16 +2603,15 @@ function removeDuplicateRowsImpl_(dryRun) {
     let totalRemoved = 0;
     let totalKept = 0;
 
-    // スタッフの入力が入っている行を優先して残すための判定
-    const editedColumns = [0, 1, 2, 16, 17, 23]; // リセール/STS/成約PAX/ACT日/ACT内容/メモ
+    // 消すのは「CSVの内容まで完全に同じ行」のうち、スタッフの入力が無い余分な行だけ。
+    // 日付・店舗・担当者・都市・出発年月が同じでも、ほかの内容が違えば別のお客様なので残す。
+    // 内容まで同じ別のお客様は、取込のときに控えた件数ぶんを残す。
     const hasStaffInput = function (row) {
-      return editedColumns.some(function (i) {
-        return String(row[i] === null || row[i] === undefined ? '' : row[i]).trim() !== '';
+      return STAFF_INPUT_COLUMN_INDEXES.some(function (i) {
+        return String(serializeCellValue_(row[i])).trim() !== '';
       });
     };
-    const buildKey = function (row) {
-      return [normalizeTargetDate_(row[4]), row[5], row[6], row[9], row[11]].map(canonicalKeyPart_).join('｜');
-    };
+    const twinCounts = readTwinCounts_(ss);
 
     shops.forEach(function (shop) {
       const sheet = ss.getSheetByName(shop.name);
@@ -2596,23 +2621,20 @@ function removeDuplicateRowsImpl_(dryRun) {
 
       const values = sheet.getRange(2, 1, lastRow - 1, HEADERS_MAIN.length).getValues();
 
-      // キーごとに「残す1行」を決める
-      const bestByKey = {};
+      const groups = {};
       values.forEach(function (row, idx) {
-        const key = buildKey(row);
-        const current = bestByKey[key];
-        if (current === undefined) {
-          bestByKey[key] = idx;
-          return;
-        }
-        // 既に選ばれている行に入力が無く、こちらに入力があるなら乗り換える
-        if (!hasStaffInput(values[current]) && hasStaffInput(row)) {
-          bestByKey[key] = idx;
-        }
+        const key = rowDedupKey_(row) + '｜' + csvAttributeText_(row, true);
+        (groups[key] = groups[key] || []).push(idx);
       });
 
       const keepIdx = {};
-      Object.keys(bestByKey).forEach(function (k) { keepIdx[bestByKey[k]] = true; });
+      Object.keys(groups).forEach(function (key) {
+        const idxs = groups[key];
+        const edited = idxs.filter(function (i) { return hasStaffInput(values[i]); });
+        const plain = idxs.filter(function (i) { return !hasStaffInput(values[i]); });
+        const quota = Math.max(1, twinCounts[twinKey_(values[idxs[0]])] || 1);
+        edited.concat(plain.slice(0, Math.max(0, quota - edited.length))).forEach(function (i) { keepIdx[i] = true; });
+      });
 
       const kept = values.filter(function (row, idx) { return keepIdx[idx]; });
       const removed = values.length - kept.length;
@@ -3104,28 +3126,28 @@ function restoreArchivedPeriodImpl_(periodNumber, apply) {
       }
       const archRows = archSheet.getRange(2, 1, lastRow - 1, HEADERS_MAIN.length).getValues();
       const liveLast = live.getLastRow();
-      const liveByKey = {};
+      const liveByKey = {}; // キー → まだ対応していない店舗側の行（内容の照合値）
       if (liveLast >= 2) {
-        live.getRange(2, 1, liveLast - 1, HEADERS_MAIN.length).getValues().forEach(function (r) { liveByKey[rowDedupKey_(r)] = rowSignature_(r); });
+        live.getRange(2, 1, liveLast - 1, HEADERS_MAIN.length).getValues().forEach(function (r) { const k = rowDedupKey_(r); (liveByKey[k] = liveByKey[k] || []).push(rowSignature_(r)); });
       }
       const toRestore = [];
       const toRestoreIdx = [];
       const dropIdx = []; // 戻す行＋店舗のシートに同じ内容で既にある行（アーカイブから取り除いてよい行）
-      const seen = {};
+      const rest = []; // 店舗側に同じ内容の行が無かったもの
       archRows.forEach(function (r, i) {
         if (r.every(function (v) { return v === '' || v === null; })) return;
-        const key = rowDedupKey_(r);
-        if (liveByKey[key] === undefined && !seen[key]) {
-          seen[key] = true;
-          toRestore.push(r);
-          toRestoreIdx.push(i);
-          dropIdx.push(i);
-        } else if (liveByKey[key] !== undefined && liveByKey[key] === rowSignature_(r)) {
-          dropIdx.push(i);
-        } else {
-          keptDifferent++;
-        }
+        const pool = liveByKey[rowDedupKey_(r)] || [];
+        const at = pool.indexOf(rowSignature_(r));
+        if (at !== -1) { pool.splice(at, 1); dropIdx.push(i); } else rest.push(i);
       });
+      rest.forEach(function (i) {
+        const pool = liveByKey[rowDedupKey_(archRows[i])] || [];
+        if (pool.length > 0) { pool.shift(); keptDifferent++; return; } // 同じ相談が別の内容で既にある
+        toRestore.push(archRows[i]);
+        toRestoreIdx.push(i);
+        dropIdx.push(i);
+      });
+      dropIdx.sort(function (a, b) { return a - b; });
       if (toRestore.length === 0 && dropIdx.length === 0) return;
       perShop[name] = toRestore.length;
       restoredCount += toRestore.length;
@@ -3224,10 +3246,6 @@ function mergePlaceholderShopsImpl_() {
       return isPlaceholderShopName_(s.name) && realByCode[s.code];
     });
 
-    const buildKey = function (row) {
-      return [normalizeTargetDate_(row[4]), row[5], row[6], row[9], row[11]].map(canonicalKeyPart_).join('｜');
-    };
-
     let mergedCount = 0;
     let movedRowCount = 0;
     const details = [];
@@ -3245,22 +3263,11 @@ function mergePlaceholderShopsImpl_() {
         if (lastRow >= 2) {
           const values = fromSheet.getRange(2, 1, lastRow - 1, HEADERS_MAIN.length).getValues();
 
-          // 移動先に既にある行は移さない（重複を増やさないため）
-          const existingKeys = {};
+          // 移動先に既にある行は移さない（重複を増やさないため）。条件が同じ別のお客様の行は、件数で比べて残す
           const toLastRow = toSheet.getLastRow();
-          if (toLastRow >= 2) {
-            toSheet.getRange(2, 1, toLastRow - 1, HEADERS_MAIN.length).getValues()
-              .forEach(function (r) { existingKeys[buildKey(r)] = true; });
-          }
-
-          const toMove = values.filter(function (r) {
-            const hasContent = r.some(function (c) { return String(c === null || c === undefined ? '' : c).trim() !== ''; });
-            if (!hasContent) return false;
-            const key = buildKey(r);
-            if (existingKeys[key]) return false;
-            existingKeys[key] = true;
-            return true;
-          });
+          const toMove = pickNewRows_(values.filter(function (r) {
+            return r.some(function (c) { return String(c === null || c === undefined ? '' : c).trim() !== ''; });
+          }), toLastRow >= 2 ? toSheet.getRange(2, 1, toLastRow - 1, HEADERS_MAIN.length).getValues() : []).fresh;
 
           if (toMove.length > 0) {
             const startRow = toSheet.getLastRow() + 1;
@@ -3482,7 +3489,7 @@ function runInitialSetupImpl_() {
 const IMPORT_LOG_SHEET_NAME = '取込履歴';
 const IMPORT_DETAIL_SHEET_NAME = '取込明細';
 const IMPORT_LOG_HEADERS = ['取込ID', '取込日時', '取り込んだ人', 'メール', 'ファイル名', '取込件数', '重複スキップ', '範囲外スキップ',
-  '未登録店舗スキップ', '日付不正スキップ', '新規スタッフ', '状態', '取消日時', '取消した人', '取消件数', '残した件数'];
+  '未登録店舗スキップ', '日付不正スキップ', '新規スタッフ', '状態', '取消日時', '取消した人', '取消件数', '残した件数', '同じ内容の別件'];
 const IMPORT_UNDO_DAYS = 30;               // 取り消せる日数
 const IMPORT_HISTORY_LIMIT = 50;           // 画面に出す件数
 const IMPORT_DETAIL_CELL_CHARS = 40000;    // 1セルに入れる明細の長さ（スプレッドシートの上限は5万文字）
@@ -3494,6 +3501,41 @@ function csvAttributeText_(row, withDetail) {
   return [8, 10, 12, 13, 14].concat(withDetail ? [15] : []).map(function (i) {
     return normalizeForMatch_(serializeCellValue_(row[i]));
   }).join('｜');
+}
+
+/**
+ * 「対象年月日・店舗・担当者・都市・出発年月」が同じ相談は、別のお客様でもCSVからは見分けられない。
+ * そこで有無ではなく件数で比べる：すでにある件数ぶんだけを重複とし、それを超える行は別のお客様として新しい行にする。
+ * （同じCSVを取り込み直しても、件数が同じなので増えない）
+ * どの行が既にあるものかは、内容がより近いものから順に対応させる。
+ * @param {Array[]} rows これから入れる行
+ * @param {Array[]} existingRows すでにある行
+ * @return {{fresh:Array[], skipped:number}}
+ */
+function pickNewRows_(rows, existingRows) {
+  const existing = {}; // キー → まだ対応していない既存の行
+  existingRows.forEach(function (r) {
+    const k = rowDedupKey_(r);
+    (existing[k] = existing[k] || []).push({ full: csvAttributeText_(r, true), base: csvAttributeText_(r, false) });
+  });
+  const matched = rows.map(function () { return false; });
+  const keys = rows.map(rowDedupKey_);
+  [function (e, r) { return e.full === csvAttributeText_(r, true); },
+    function (e, r) { return e.base === csvAttributeText_(r, false); },
+    function () { return true; }].forEach(function (isSame) {
+    rows.forEach(function (r, i) {
+      const pool = existing[keys[i]];
+      if (matched[i] || !pool) return;
+      for (let p = 0; p < pool.length; p++) {
+        if (!isSame(pool[p], r)) continue;
+        pool.splice(p, 1);
+        matched[i] = true;
+        return;
+      }
+    });
+  });
+  const fresh = rows.filter(function (r, i) { return !matched[i]; });
+  return { fresh: fresh, skipped: rows.length - fresh.length };
 }
 
 /** 異動で店舗（営業所コード）が変わっても、同じ相談だと分かるキー */
@@ -3516,11 +3558,34 @@ function importDetailEntry_(row) {
   return [normalizeTargetDate_(row[4]), row[6], row[9], row[11]].map(canonicalKeyPart_).concat([shortHash_(csvAttributeText_(row, true))]);
 }
 
+/** 内容まで完全に同じ相談を表す短いキー（店舗が変わっても同じ） */
+function twinKey_(row) {
+  return shortHash_(importDetailEntry_(row).join('｜'));
+}
+
+/**
+ * 内容まで完全に同じ相談が、CSVに2件以上あったときの件数（twinKey_ → 件数）。
+ * 「重複した行を削除する」で、別のお客様の行まで消さないために使う。
+ */
+function readTwinCounts_(ss) {
+  const result = {};
+  const col = IMPORT_LOG_HEADERS.indexOf('同じ内容の別件') + 1;
+  const sheet = ss.getSheetByName(IMPORT_LOG_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 2 || sheet.getMaxColumns() < col) return result;
+  sheet.getRange(2, col, sheet.getLastRow() - 1, 1).getValues().forEach(function (r) {
+    String(r[0] || '').split(' ').forEach(function (part) {
+      const m = /^([0-9a-z]+)\*(\d+)$/.exec(part);
+      if (m) result[m[1]] = Math.max(result[m[1]] || 0, Number(m[2]));
+    });
+  });
+  return result;
+}
+
 /** 見出し付きのシートを用意する（無ければ作る）。値が数値や日付に化けないよう全列を文字列にする */
 function ensureTextSheet_(ss, name, headers) {
   let sheet = ss.getSheetByName(name);
   if (!sheet) sheet = ss.insertSheet(name);
-  if (String(sheet.getRange(1, 1).getValue()) !== headers[0]) {
+  if (String(sheet.getRange(1, headers.length).getValue()) !== headers[headers.length - 1]) { // 無い、または前の版で項目が少ない
     sheet.getRange(1, 1, sheet.getMaxRows(), headers.length).setNumberFormat('@');
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold').setBackground('#1c4587').setFontColor('#ffffff');
     sheet.setFrozenRows(1);
@@ -3553,7 +3618,7 @@ function pruneImportDetails_(sheet) {
 }
 
 /** 取込の開始を記録する。明細 → 履歴（処理中）の順に書き、データはこのあとに書き込まれる */
-function startImportLog_(ss, ctx, fileName, rowsBySheet, counts) {
+function startImportLog_(ss, ctx, fileName, rowsBySheet, counts, twinCounts) {
   const id = 'IMP' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMddHHmmss') + '-' +
     ('000' + Math.floor(Math.random() * 46656).toString(36)).slice(-3);
   const detailRows = [];
@@ -3592,7 +3657,9 @@ function startImportLog_(ss, ctx, fileName, rowsBySheet, counts) {
   setValuesSafe_(log.getRange(rowIndex, 1, 1, IMPORT_LOG_HEADERS.length), [[
     id, nowText_(), ctx.employeeName || ctx.email || '（不明）', ctx.email || '', String(fileName || '').substring(0, 200), total,
     counts.duplicate, counts.outOfScope, counts.unregisteredShop, counts.invalidDate, counts.newStaff,
-    total > 0 ? '処理中' : '取込なし', '', '', '', ''
+    total > 0 ? '処理中' : '取込なし', '', '', '', '',
+    Object.keys(twinCounts).filter(function (k) { return twinCounts[k] > 1; })
+      .map(function (k) { return k + '*' + twinCounts[k]; }).join(' ').substring(0, 49000)
   ]]);
   return { id: id, sheet: log, rowIndex: rowIndex, total: total };
 }
@@ -3691,10 +3758,11 @@ function undoImportImpl_(importId, apply) {
       const no = canonicalKeyPart_(s.employeeNo);
       if (no) (officesByNo[no] = officesByNo[no] || []).push(s.officeCode);
     });
-    const exact = {};   // 店舗＋行のキー → 控え
+    const exact = {};   // 店舗＋行のキー → 控え（条件が同じ別のお客様がいると複数になる）
     const moved = {};   // 異動先の店舗＋行のキー → 控え（異動で店舗が変わった行を見つけるため）
     entries.forEach(function (e) {
-      exact[e.office + '｜' + e.base] = e;
+      const ek = e.office + '｜' + e.base;
+      (exact[ek] = exact[ek] || []).push(e);
       (e.no ? officesByNo[e.no] || [] : []).forEach(function (office) {
         if (office === e.office) return;
         const k = office + '｜' + e.base;
@@ -3714,27 +3782,41 @@ function undoImportImpl_(importId, apply) {
 
     let deleteCount = 0;
     let keptCount = 0;
-    const settle = function (s, idx, row, entry) {
-      entry.done = true;
-      const touched = STAFF_INPUT_COLUMN_INDEXES.some(function (c) { return String(serializeCellValue_(row[c])).trim() !== ''; });
-      if (touched || importDetailEntry_(row)[4] !== entry.hash) { keptCount++; return; }
-      s.drop[idx] = true;
-      deleteCount++;
+    const isTouched = function (row) {
+      return STAFF_INPUT_COLUMN_INDEXES.some(function (c) { return String(serializeCellValue_(row[c])).trim() !== ''; });
     };
-    const keyOf = function (row) { return normalizeOfficeCode_(row[5]) + '｜' + importDetailEntry_(row).slice(0, 4).join('｜'); };
-    sheets.forEach(function (s) {
-      s.values.forEach(function (row, idx) {
-        const e = exact[keyOf(row)];
-        if (e && !e.done) settle(s, idx, row, e);
+    // 控えと行を対応させる。まず「未入力で内容も同じ行」を消す対象にし、残った控えは「入力・修正された行」に対応させて残す。
+    // （条件が同じ別のお客様の行が並んでいても、内容の違う行や入力済みの行を消さないため）
+    const settle = function (entriesByKey) {
+      [true, false].forEach(function (deletable) {
+        sheets.forEach(function (s) {
+          for (let idx = s.values.length - 1; idx >= 0; idx--) { // 後から入った行を先に見る
+            if (s.used[idx]) continue;
+            const row = s.values[idx];
+            const waiting = (entriesByKey[s.keys[idx]] || []).filter(function (x) { return !x.done; });
+            if (waiting.length === 0) continue;
+            let entry = waiting[0];
+            if (deletable) {
+              const hash = importDetailEntry_(row)[4];
+              entry = isTouched(row) ? null : waiting.filter(function (x) { return x.hash === hash; })[0];
+              if (!entry) continue;
+              s.drop[idx] = true;
+              deleteCount++;
+            } else {
+              keptCount++;
+            }
+            entry.done = true;
+            s.used[idx] = true;
+          }
+        });
       });
-    });
+    };
     sheets.forEach(function (s) {
-      s.values.forEach(function (row, idx) {
-        if (s.drop[idx]) return;
-        const e = (moved[keyOf(row)] || []).filter(function (x) { return !x.done; })[0];
-        if (e) settle(s, idx, row, e);
-      });
+      s.used = {};
+      s.keys = s.values.map(function (row) { return normalizeOfficeCode_(row[5]) + '｜' + importDetailEntry_(row).slice(0, 4).join('｜'); });
     });
+    settle(exact);
+    settle(moved);
 
     const perShop = {};
     sheets.forEach(function (s) {
